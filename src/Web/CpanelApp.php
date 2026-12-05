@@ -7,6 +7,8 @@ namespace SslPlugin\Web;
 use SslPlugin\Config;
 use SslPlugin\Cpanel\AccountDomains;
 use SslPlugin\Cpanel\KeyService;
+use SslPlugin\Cpanel\ProofDns;
+use SslPlugin\Cpanel\ProofFile;
 use SslPlugin\Cpanel\Uapi;
 use SslPlugin\Cpanel\UapiException;
 use SslPlugin\Gateway\Client;
@@ -17,6 +19,7 @@ use SslPlugin\Order\EnrollException;
 use SslPlugin\Order\EnrollInputException;
 use SslPlugin\Order\EnrollRequest;
 use SslPlugin\Order\Enroller;
+use SslPlugin\Order\Prover;
 use SslPlugin\Order\RedeemException;
 use SslPlugin\Order\Redeemer;
 use SslPlugin\Order\Snapshot;
@@ -34,7 +37,7 @@ use SslPlugin\View\View;
  *   ?page=            the account's certificates
  *   ?page=add         paste a token (POST checks it)
  *   ?page=configure&id=   choose what the certificate protects (POST places the order)
- *   ?page=view&id=    one certificate (POST with do=remove takes it off the list)
+ *   ?page=view&id=    one certificate (POST with do=remove takes it off the list, do=check asks for validation again)
  */
 final class CpanelApp
 {
@@ -47,6 +50,8 @@ final class CpanelApp
         private readonly FormGuard $guard,
         private readonly View $view,
         private readonly Uapi $uapi,
+        /** reads a web address, null when it cannot tell; used to see whether a validation file is visible */
+        private readonly ?\Closure $fetch = null,
     ) {
     }
 
@@ -196,6 +201,11 @@ final class CpanelApp
         return new Enroller($this->client, $this->store, new KeyService($this->uapi, $this->config->brandName() !== '' ? $this->config->brandName() : 'SSL plugin'));
     }
 
+    private function prover(): Prover
+    {
+        return new Prover($this->client, $this->store, new AccountDomains($this->uapi), new ProofFile(dirname($this->store->directory())), new ProofDns($this->uapi), $this->fetch);
+    }
+
     /**
      * @param array<string,mixed> $post
      * @param array<string,string>|null $flash
@@ -207,7 +217,10 @@ final class CpanelApp
             return $this->list(['title' => 'That certificate is not on your list', 'text' => 'It may have been removed.', 'tone' => 'warning']);
         }
 
-        if (strtoupper($method) === 'POST') {
+        $ask = false;
+        if (strtoupper($method) === 'POST' && ($post['do'] ?? '') === 'check' && $this->guard->accepts('check:' . $id, $method, $post)) {
+            $ask = true;
+        } elseif (strtoupper($method) === 'POST') {
             if (($post['do'] ?? '') === 'remove' && $record->installed === null && $record->stage === Snapshot::STAGE_NEW && $record->operation === null && $this->guard->accepts('remove:' . $id, $method, $post)) {
                 $this->store->update(static fn (StoreData $data) => $data->remove($id));
 
@@ -240,10 +253,27 @@ final class CpanelApp
             $stale = ['text' => $e instanceof GatewayException ? $e->getMessage() : 'The current state could not be read.', 'code' => TraceId::current()];
         }
 
-        $names = [];
+        // proofs of ownership: placed while the order waits, taken away once it no longer does
+        $proving = ['names' => [], 'asked' => false, 'note' => ''];
+        $busy    = ($record->operation['name'] ?? '') === Enroller::OPERATION;
+        if ($snapshot !== null && !$busy) {
+            if ($snapshot->stage === Snapshot::STAGE_PENDING) {
+                $proving = $this->prover()->prove($id, $snapshot, $ask);
+            } elseif ($record->proofs !== null && in_array($snapshot->stage, [Snapshot::STAGE_ISSUED, Snapshot::STAGE_ENDED], true)) {
+                $this->prover()->cleanup($id);
+            }
+        }
+        if ($ask && $flash === null && $snapshot?->stage === Snapshot::STAGE_PENDING) {
+            $flash = $proving['asked']
+                ? ['title' => 'We asked the certificate authority to check again', 'text' => 'This usually takes a few minutes. Reload this page to see the result.', 'tone' => 'success']
+                : ['title' => 'Nothing new to check yet', 'text' => $proving['note'] !== '' ? $proving['note'] : 'There is no proof waiting for a check.', 'tone' => 'info'];
+        }
+
+        $proofs = array_column($proving['names'], null, 'name');
+        $names  = [];
         foreach ($record->names as $name) {
             $domain  = $snapshot?->domain($name);
-            $names[] = ['name' => $name, 'proven' => $domain?->isValidated(), 'method' => $domain?->method ?? ''];
+            $names[] = ($proofs[$name] ?? []) + ['name' => $name, 'proven' => $domain?->isValidated(), 'method' => $domain?->method ?? '', 'state' => '', 'note' => ''];
         }
 
         return $this->view->render('cpanel/view', [
@@ -259,7 +289,8 @@ final class CpanelApp
             'stale'     => $stale,
             'removable' => $record->installed === null,
             'flash'     => $flash,
-            'busy'      => ($record->operation['name'] ?? '') === Enroller::OPERATION,
+            'busy'      => $busy,
+            'checkable' => $snapshot !== null && $snapshot->stage === Snapshot::STAGE_PENDING && !$busy,
         ]);
     }
 }

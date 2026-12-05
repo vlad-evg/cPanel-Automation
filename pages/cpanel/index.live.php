@@ -38,6 +38,7 @@ try {
         $guard,
         $view,
         new UapiLive($cpanel),
+        \SslPlugin\Cpanel\WebLook::fetch(...),
     );
     $content = $app->handle((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'), $_GET, $_POST);
 } catch (Throwable $e) {

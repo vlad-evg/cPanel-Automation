@@ -231,7 +231,7 @@ return [
         same(Snapshot::STAGE_NEW, (new AccountStore($dir, 's'))->read()->get($id)->stage);
 
         $done = $app(new FakeTransport($ok($placed)))->handle('POST', ['page' => 'configure', 'id' => $id], $form + [FormGuard::FIELD => $guard->token('configure:' . $id)]);
-        check(str_contains($done, 'Order placed') && str_contains($done, 'Waiting for proof'), 'lands on the certificate with its proof state');
+        check(str_contains($done, 'Order placed') && str_contains($done, 'Needs your action') && str_contains($done, 'Check again'), 'lands on the certificate with its proof state');
         check(!str_contains($done, 'Choose what to protect'), 'no second set-up offered');
     },
 ];

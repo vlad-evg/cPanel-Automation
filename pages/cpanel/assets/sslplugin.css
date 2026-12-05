@@ -775,3 +775,41 @@
 .sp details.sp-more[open] > summary {
     border-bottom: 1px solid var(--sp-border);
 }
+
+/* certificate view: what was done (or has to be done) to prove a name */
+.sp-names li {
+    flex-wrap: wrap;
+}
+
+.sp-proof {
+    flex: 0 0 100%;
+    padding: 10px 12px;
+    border-radius: var(--sp-radius);
+    background: var(--sp-muted);
+    font-size: 13px;
+}
+
+.sp .sp-proof p {
+    margin: 0 0 6px;
+}
+
+.sp .sp-proof p:last-child {
+    margin-bottom: 0;
+}
+
+.sp .sp-proof__warn {
+    color: var(--sp-warning-ink);
+    font-weight: 500;
+}
+
+.sp .sp-proof__code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12px;
+    overflow-wrap: anywhere;
+    user-select: all;
+}
+
+.sp-proof__facts {
+    grid-template-columns: 70px minmax(0, 1fr);
+    margin: 6px 0 0;
+}

@@ -48,6 +48,15 @@ final class Record
      */
     public ?array $installed = null;
 
+    /**
+     * Proofs of ownership the plugin placed and has to take away again, by name:
+     * {kind:file, path} or {kind:dns, zone, host, type, value}, each with placed_at.
+     * @var array<string,array<string,mixed>>|null
+     */
+    public ?array $proofs = null;
+    /** when the certificate authority was last asked to check the proofs */
+    public int $recheckedAt = 0;
+
     public int $createdAt = 0;
     public int $updatedAt = 0;
     public int $checkedAt = 0;
@@ -62,6 +71,7 @@ final class Record
         'product_id' => 'productId', 'order_ref' => 'orderRef', 'stage' => 'stage', 'vendor_status' => 'vendorStatus',
         'names' => 'names', 'key_id' => 'keyId', 'key_type' => 'keyType', 'csr_id' => 'csrId',
         'own_key_ids' => 'ownKeyIds', 'own_csr_ids' => 'ownCsrIds', 'operation' => 'operation', 'installed' => 'installed',
+        'proofs' => 'proofs', 'rechecked_at' => 'recheckedAt',
         'created_at' => 'createdAt', 'updated_at' => 'updatedAt', 'checked_at' => 'checkedAt', 'last_error' => 'lastError',
     ];
 

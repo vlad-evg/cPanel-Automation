@@ -8,7 +8,8 @@
  * @var string $title
  * @var \SslPlugin\View\Status $status
  * @var string $stage
- * @var array<int,array{name:string,proven:?bool,method:string}> $names
+ * @var array<int,array<string,mixed>> $names  name, proven, method, state (placed|manual|email|waiting|''), note, and file{name,content,url} or dns{host,type,value} or email
+ * @var bool $checkable  the order waits for validation, so "Check again" makes sense
  * @var array<string,mixed>|null $installed
  * @var string $orderRef
  * @var string $added
@@ -73,12 +74,61 @@ $tones = ['success' => 'success', 'warning' => 'warning', 'danger' => 'danger', 
                     <span class="sp-names__name"><?= $e($name['name']) ?></span>
 <?php if ($name['proven'] === true): ?>
                     <span class="sp-badge sp-badge--success">Proven</span>
+<?php elseif ($name['state'] === 'placed'): ?>
+                    <span class="sp-badge sp-badge--info">Proof in place</span>
+<?php elseif ($name['state'] === 'manual'): ?>
+                    <span class="sp-badge sp-badge--warning">Needs your action</span>
+<?php elseif ($name['state'] === 'email'): ?>
+                    <span class="sp-badge sp-badge--warning">Check your e-mail</span>
 <?php elseif ($name['proven'] === false && $stage !== 'issued'): ?>
                     <span class="sp-badge sp-badge--info">Waiting for proof</span>
+<?php endif; ?>
+<?php if ($name['proven'] !== true && $name['state'] === 'placed'): ?>
+                    <div class="sp-proof">
+                        <p><?= isset($name['dns'])
+                            ? 'We added the validation record to the DNS of this domain. The certificate authority reads it within a few minutes.'
+                            : 'We placed the validation file on this website. The certificate authority reads it within a few minutes.' ?></p>
+<?php if ($name['note'] !== ''): ?>
+                        <p class="sp-proof__warn"><?= $e($name['note']) ?></p>
+<?php endif; ?>
+<?php if (isset($name['file'])): ?>
+                        <p class="sp-proof__code"><?= $e($name['file']['url']) ?></p>
+<?php endif; ?>
+                    </div>
+<?php elseif ($name['proven'] !== true && $name['state'] === 'manual'): ?>
+                    <div class="sp-proof">
+                        <p class="sp-proof__warn"><?= $e($name['note']) ?></p>
+<?php if (isset($name['dns'])): ?>
+                        <p>Add this record to the DNS of the domain, then press <strong>Check again</strong>:</p>
+                        <dl class="sp-facts sp-proof__facts">
+                            <dt>Type</dt><dd><?= $e($name['dns']['type']) ?></dd>
+                            <dt>Name</dt><dd class="sp-proof__code"><?= $e($name['dns']['host']) ?></dd>
+                            <dt>Value</dt><dd class="sp-proof__code"><?= $e($name['dns']['value']) ?></dd>
+                        </dl>
+<?php elseif (isset($name['file'])): ?>
+                        <p>Create this file on the website, then press <strong>Check again</strong>:</p>
+                        <dl class="sp-facts sp-proof__facts">
+                            <dt>Address</dt><dd class="sp-proof__code"><?= $e($name['file']['url']) ?></dd>
+                            <dt>Content</dt><dd class="sp-proof__code"><?= nl2br($e($name['file']['content'])) ?></dd>
+                        </dl>
+<?php endif; ?>
+                    </div>
+<?php elseif ($name['proven'] !== true && $name['state'] === 'email'): ?>
+                    <div class="sp-proof">
+                        <p>An approval e-mail was sent<?= ($name['email'] ?? '') !== '' ? ' to ' . $e($name['email']) : '' ?>. Open it and follow the link to approve the certificate.</p>
+                    </div>
 <?php endif; ?>
                 </li>
 <?php endforeach; ?>
             </ul>
+<?php endif; ?>
+<?php if (($checkable ?? false) && $names !== []): ?>
+            <form method="post" action="<?= $e($self . '?page=view&id=' . rawurlencode($id)) ?>" class="sp-form__actions">
+                <input type="hidden" name="<?= $e($guard::FIELD) ?>" value="<?= $e($guard->token('check:' . $id)) ?>">
+                <input type="hidden" name="do" value="check">
+                <button class="sp-btn" type="submit">Check again</button>
+                <span class="sp-small sp-muted">Asks the certificate authority to look at the proof now.</span>
+            </form>
 <?php endif; ?>
         </div>
     </div>

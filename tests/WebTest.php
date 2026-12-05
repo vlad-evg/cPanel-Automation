@@ -102,7 +102,7 @@ return [
         $app($dir, $new)->handle('POST', ['page' => 'add'], $post('add', ['token' => $tss]));
         $id   = (new AccountStore($dir, 'server-a'))->read()->all()[0]->id;
         $html = $app($dir, $pending)->handle('GET', ['page' => 'view', 'id' => $id], []);
-        check(str_contains($html, 'example.tld') && str_contains($html, 'Waiting for proof'), 'name and proof state');
+        check(str_contains($html, 'example.tld') && (str_contains($html, 'Needs your action') || str_contains($html, 'Waiting for proof')) && str_contains($html, 'Check again'), 'name and proof state');
         check(str_contains($html, 'In progress'), 'status follows the Gateway');
         same(['example.tld'], (new AccountStore($dir, 'server-a'))->read()->get($id)->names);
     },
