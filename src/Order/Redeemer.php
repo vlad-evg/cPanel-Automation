@@ -55,7 +55,9 @@ final class Redeemer
     /** Copies what the Gateway reported into the record. Used by every later status check as well. */
     public static function apply(Record $record, Snapshot $snapshot): void
     {
-        $record->stage        = $snapshot->stage;
+        // Right after an order or a reissue is sent the Gateway may show the order without its names for a moment,
+        // which reads as "not set up". A record that already has its key was sent: it is waiting, not new.
+        $record->stage        = $snapshot->stage === Snapshot::STAGE_NEW && $record->keyId !== '' ? Snapshot::STAGE_PENDING : $snapshot->stage;
         $record->vendorStatus = $snapshot->vendorStatus;
         $record->checkedAt    = time();
         if ($snapshot->productId !== '') {
@@ -65,7 +67,10 @@ final class Redeemer
             $record->orderRef = $snapshot->orderRef;
         }
         if ($snapshot->domains !== []) {
-            $record->names = $snapshot->names();
+            // the Gateway may list an automatically added "www." name first; the name the order was made for stays first
+            $main          = (string)($record->names[0] ?? '');
+            $names         = $snapshot->names();
+            $record->names = in_array($main, $names, true) ? array_merge([$main], array_values(array_diff($names, [$main]))) : $names;
         }
     }
 }

@@ -46,7 +46,17 @@ try {
 $accent = Config::load()->accentColour();
 $css    = (string)@file_get_contents(SP_CORE . '/assets/sslplugin.css');
 
+// WHM's header for PHP pages does not get the user's saved answer to its "Consent and Privacy" box, so the box
+// would slide out on every visit. When an answer is on file, tell the header's own script it was answered.
+ob_start();
 WHM::header('SSL Certificates', 0, 0);
+$header = (string)ob_get_clean();
+$user   = preg_replace('/[^a-z0-9_.-]/i', '', (string)($_SERVER['REMOTE_USER'] ?? ''));
+$saved  = $user !== '' ? (string)@file_get_contents('/var/cpanel/whm/nvdata/' . $user . '.yaml') : '';
+if (preg_match('/^(analytics|slideoutDismissed):/m', $saved)) {
+    $header = str_replace('slideoutDismissed = false;', 'slideoutDismissed = true;', $header);
+}
+echo $header;
 ?>
 <style><?= str_replace('</', '<\/', $css) ?></style>
 <div class="sp sp--whm"<?= $accent !== '' ? ' style="--sp-accent:' . View::e($accent) . '"' : '' ?>>

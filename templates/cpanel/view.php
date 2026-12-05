@@ -13,6 +13,8 @@
  * @var bool $installable  issued and not installed yet: show "Install now"
  * @var bool $installing  an install is running right now
  * @var array<string,mixed>|null $installed
+ * @var bool $reissuable  an installed, current certificate: offer "Replace now"
+ * @var string $renewsFrom  date from which it is replaced automatically, '' when not applicable
  * @var string $orderRef
  * @var string $added
  * @var int $checked
@@ -160,6 +162,10 @@ $tones = ['success' => 'success', 'warning' => 'warning', 'danger' => 'danger', 
                 <dd><?= $e(View::date($installed['not_before'] ?? null)) ?></dd>
                 <dt>Expires</dt>
                 <dd><?= $e(View::date($installed['not_after'] ?? null)) ?></dd>
+<?php if (($renewsFrom ?? '') !== ''): ?>
+                <dt>Replaced automatically</dt>
+                <dd>From <?= $e($renewsFrom) ?></dd>
+<?php endif; ?>
 <?php if (is_array($installed['sites'] ?? null) && $installed['sites'] !== []): ?>
                 <dt>Installed on</dt>
                 <dd><?= $e(implode(', ', array_map('strval', $installed['sites']))) ?></dd>
@@ -179,6 +185,16 @@ $tones = ['success' => 'success', 'warning' => 'warning', 'danger' => 'danger', 
         </div>
     </div>
 </div>
+
+<?php if ($reissuable ?? false): ?>
+<div class="sp-card" style="margin-top:16px">
+    <div class="sp-card__head"><h2 class="sp-subtitle">Replace now</h2></div>
+    <div class="sp-card__body sp-row sp-row--between">
+        <p class="sp-small sp-muted">This certificate is replaced automatically before it expires. Use this only when you need a new one right away.</p>
+        <a class="sp-btn" href="<?= $e($self . '?page=reissue&id=' . rawurlencode($id)) ?>">Replace certificate&hellip;</a>
+    </div>
+</div>
+<?php endif; ?>
 
 <?php if ($removable && !($busy ?? false) && $stage === 'new'): ?>
 <div class="sp-card" style="margin-top:16px">

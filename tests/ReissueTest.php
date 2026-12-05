@@ -22,7 +22,11 @@ use SslPlugin\Order\Snapshot;
 use SslPlugin\Store\AccountStore;
 use SslPlugin\Store\Record;
 use SslPlugin\Store\StoreData;
+use SslPlugin\Config;
 use SslPlugin\View\Status;
+use SslPlugin\View\View;
+use SslPlugin\Web\CpanelApp;
+use SslPlugin\Web\FormGuard;
 use SslPlugin\Worker\AccountJob;
 
 $token = rtrim(base64_encode(str_repeat('Rb7#', 10)), '=');
@@ -244,6 +248,51 @@ return [
         });
         $record = $reissuer($dir, new FakeTransport([$issued, $files($old)]), $cpanel($dir))->settle($id);
         check($record->operation === null && $record->keyId === 'key-old' && $record->reissueFailures === 1, 'closed and counted');
+    },
+    'page: "replace now" explains, needs our form and the ticked box, then starts exactly one request' => static function () use ($home, $add, $read, $cpanel, $issued, $running, $posts): void {
+        $dir   = $home();
+        $id    = $add($dir, 100);
+        $guard = new FormGuard('/cpsess1234567890', 'alice');
+        $view  = new View(dirname(__DIR__) . '/templates', ['self' => CpanelApp::SELF, 'guard' => $guard]);
+        $uapi  = $cpanel($dir);
+        $app   = static fn (FakeTransport $t): CpanelApp => new CpanelApp(new AccountStore($dir, 's'), new Client($t, new Environment(Environment::SANDBOX)), new Config(['environment' => 'sandbox']), $guard, $view, $uapi);
+        $form  = [FormGuard::FIELD => $guard->token('reissue:' . $id)];
+        $where = ['page' => 'reissue', 'id' => $id];
+
+        $shown = $app(new FakeTransport($issued))->handle('GET', ['page' => 'view', 'id' => $id], []);
+        check(str_contains($shown, 'page=reissue&amp;id=' . $id) && str_contains($shown, 'Replaced automatically'), 'the certificate page offers it and says when it happens by itself');
+
+        $transport = new FakeTransport($issued);
+        $page      = $app($transport)->handle('GET', $where, []);
+        check(str_contains($page, 'You usually do not need this') && str_contains($page, 'name="confirm"') && str_contains($page, 'example.tld, shop.example.tld'), 'the confirmation page');
+        same([], $transport->sent, 'looking at it calls nothing');
+
+        check(str_contains($app($transport)->handle('POST', $where, ['confirm' => '1']), 'open for too long'), 'a foreign form');
+        check(str_contains($app($transport)->handle('POST', $where, $form), 'tick the box'), 'no tick');
+        check(str_contains($app($transport)->handle('POST', $where, [FormGuard::FIELD => $guard->token('install:' . $id), 'confirm' => '1']), 'open for too long'), 'the form of another action');
+        same([], $transport->sent, 'none of these reached the Gateway');
+        same(0, count($uapi->argumentsOf('SSL::generate_key')), 'and no key was made');
+
+        $transport = new FakeTransport([$issued, new HttpResponse(200, '{}'), $running, $running, new HttpResponse(204, '')]);
+        $done      = $app($transport)->handle('POST', $where, $form + ['confirm' => '1']);
+        check(str_contains($done, 'A new certificate was requested') && str_contains($done, 'Replacing'), 'started, and the page says the current one stays');
+        same(1, count(array_filter($posts($transport), static fn (array $s): bool => !str_contains($s['url'], '/validation/'))), 'one reissue request');
+        same('key-new', $read($dir, $id)->keyId);
+
+        $again = $app(new FakeTransport($running))->handle('POST', $where, $form + ['confirm' => '1']);
+        check(str_contains($again, 'Nothing was started'), 'a second click while it runs starts nothing');
+        check(!str_contains($app(new FakeTransport($running))->handle('GET', ['page' => 'view', 'id' => $id], []), 'page=reissue'), 'and the offer is gone meanwhile');
+    },
+    'page: a refused replacement stays on the confirmation page with the reason' => static function () use ($home, $add, $read, $cpanel, $issued): void {
+        $dir   = $home();
+        $id    = $add($dir, 100);
+        $guard = new FormGuard('/cpsess1234567890', 'alice');
+        $view  = new View(dirname(__DIR__) . '/templates', ['self' => CpanelApp::SELF, 'guard' => $guard]);
+        $app   = new CpanelApp(new AccountStore($dir, 's'), new Client(new FakeTransport([$issued, new HttpResponse(400, '{"code":"x","message":"Reissue is <b>not</b> possible."}')]), new Environment(Environment::SANDBOX)), new Config(['environment' => 'sandbox']), $guard, $view, $cpanel($dir));
+        $html  = $app->handle('POST', ['page' => 'reissue', 'id' => $id], [FormGuard::FIELD => $guard->token('reissue:' . $id), 'confirm' => '1']);
+        check(str_contains($html, 'could not be replaced') && str_contains($html, 'keeps using the current certificate'), 'reason and reassurance');
+        check(!str_contains($html, '<b>not</b>'), 'the reason is escaped');
+        same('key-old', $read($dir, $id)->keyId);
     },
     'job: replaces a certificate near its end and swaps it in only when the new one is issued' => static function () use ($home, $add, $read, $cpanel, $issued, $running, $files, $old, $new, $posts): void {
         $dir  = $home();

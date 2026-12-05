@@ -868,3 +868,15 @@
 .sp .sp-foot {
     margin-top: 16px;
 }
+
+/* a short list of plain statements (what will happen) */
+.sp .sp-bullets {
+    margin: 0;
+    padding-left: 20px;
+    list-style: disc;
+}
+
+.sp .sp-bullets li {
+    margin: 0 0 8px;
+    line-height: 1.5;
+}

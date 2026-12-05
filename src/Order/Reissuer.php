@@ -73,6 +73,13 @@ final class Reissuer
         return $from > 0 && $now >= $from && $now >= self::nextTry($record);
     }
 
+    /** True when a replacement can be started by hand: an installed, current certificate and nothing else going on. */
+    public static function possible(Record $record): bool
+    {
+        return $record->stage === Snapshot::STAGE_ISSUED && $record->installed !== null && $record->operation === null
+            && $record->keyId !== '' && $record->keyId === (string)($record->installed['key_id'] ?? '');
+    }
+
     /** When the next automatic attempt may run after failures; 0 when there were none. */
     public static function nextTry(Record $record): int
     {

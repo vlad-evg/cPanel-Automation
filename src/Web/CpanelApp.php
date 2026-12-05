@@ -22,6 +22,7 @@ use SslPlugin\Order\EnrollRequest;
 use SslPlugin\Order\Enroller;
 use SslPlugin\Order\InstallException;
 use SslPlugin\Order\Installer;
+use SslPlugin\Order\ReissueException;
 use SslPlugin\Order\Reissuer;
 use SslPlugin\Order\Prover;
 use SslPlugin\Order\RedeemException;
@@ -41,6 +42,7 @@ use SslPlugin\View\View;
  *   ?page=            the account's certificates
  *   ?page=add         paste a token (POST checks it)
  *   ?page=configure&id=   choose what the certificate protects (POST places the order)
+ *   ?page=reissue&id= replace an installed certificate now (GET explains and asks, POST with the ticked box starts it)
  *   ?page=view&id=    one certificate (POST with do=remove takes it off the list, do=check asks for validation again)
  */
 final class CpanelApp
@@ -71,6 +73,7 @@ final class CpanelApp
                 ''      => $this->list(),
                 'add'   => $this->add($method, $post),
                 'configure' => $this->configure($method, is_string($query['id'] ?? null) ? $query['id'] : '', $post),
+                'reissue' => $this->reissue($method, is_string($query['id'] ?? null) ? $query['id'] : '', $post),
                 'view'  => $this->show($method, is_string($query['id'] ?? null) ? $query['id'] : '', $post),
                 default => $this->list(),
             };
@@ -200,6 +203,63 @@ final class CpanelApp
         return $this->show('GET', $id, [], ['title' => 'Order placed', 'text' => 'The certificate authority now checks that the domain is yours.', 'tone' => 'success']);
     }
 
+    /**
+     * Replace now, asked for by the customer. Nothing starts without the form of this page and its ticked box.
+     *
+     * @param array<string,mixed> $post
+     */
+    private function reissue(string $method, string $id, array $post): string
+    {
+        $record = preg_match('/^[0-9a-f]{16}$/', $id) ? $this->store->read()->get($id) : null;
+        if ($record === null) {
+            return $this->list(['title' => 'That certificate is not on your list', 'text' => 'It may have been removed.', 'tone' => 'warning']);
+        }
+        if (!Reissuer::possible($record)) {
+            return $this->show('GET', $id, [], strtoupper($method) === 'POST'
+                ? ['title' => 'Nothing was started', 'text' => 'This certificate cannot be replaced right now. It may already be on its way.', 'tone' => 'warning']
+                : null);
+        }
+        $from  = Reissuer::dueFrom($record);
+        $state = [
+            'id'         => $id,
+            'title'      => (string)($record->installed['names'][0] ?? $record->names[0] ?? ''),
+            'names'      => array_values(array_map('strval', (array)($record->installed['names'] ?? $record->names))),
+            'installed'  => $record->installed,
+            'renewsFrom' => $from > time() ? View::date($from) : '',
+            'error'      => null,
+        ];
+        if (strtoupper($method) !== 'POST') {
+            return $this->view->render('cpanel/reissue', $state);
+        }
+        if (!$this->guard->accepts('reissue:' . $id, $method, $post)) {
+            $state['error'] = ['title' => 'This page was open for too long', 'text' => 'Nothing was started. Please confirm again.', 'code' => ''];
+
+            return $this->view->render('cpanel/reissue', $state);
+        }
+        if (($post['confirm'] ?? '') !== '1') {
+            $state['error'] = ['title' => 'Please tick the box to confirm', 'text' => 'Nothing was started.', 'code' => ''];
+
+            return $this->view->render('cpanel/reissue', $state);
+        }
+        try {
+            $this->reissuer()->reissue($id);
+        } catch (ReissueException $e) {
+            if ($e->open) {
+                return $this->show('GET', $id, [], ['title' => 'We are not sure the request arrived', 'text' => $e->getMessage(), 'tone' => 'warning', 'code' => $e->reference]);
+            }
+            $state['error'] = ['title' => 'The certificate could not be replaced', 'text' => $e->getMessage() . ' Your website keeps using the current certificate.', 'code' => $e->reference];
+
+            return $this->view->render('cpanel/reissue', $state);
+        }
+
+        return $this->show('GET', $id, [], ['title' => 'A new certificate was requested', 'text' => 'Your website keeps using the current one until the new one is ready. That usually takes a few minutes.', 'tone' => 'success']);
+    }
+
+    private function reissuer(): Reissuer
+    {
+        return new Reissuer($this->client, $this->store, new KeyService($this->uapi, $this->config->brandName() !== '' ? $this->config->brandName() : 'SSL plugin'));
+    }
+
     private function enroller(): Enroller
     {
         return new Enroller($this->client, $this->store, new KeyService($this->uapi, $this->config->brandName() !== '' ? $this->config->brandName() : 'SSL plugin'));
@@ -246,7 +306,7 @@ final class CpanelApp
         if (($record->operation['name'] ?? '') === Enroller::OPERATION) {
             $record = $this->enroller()->settle($id) ?? $record;
         } elseif (($record->operation['name'] ?? '') === Reissuer::OPERATION) {
-            $record = (new Reissuer($this->client, $this->store, new KeyService($this->uapi, $this->config->brandName() !== '' ? $this->config->brandName() : 'SSL plugin')))->settle($id) ?? $record;
+            $record = $this->reissuer()->settle($id) ?? $record;
         }
 
         // what the Gateway says now; if it cannot be reached the page shows what was last known
@@ -322,6 +382,8 @@ final class CpanelApp
             'checkable' => $snapshot !== null && $snapshot->stage === Snapshot::STAGE_PENDING && !$busy,
             'installable' => $record->stage === Snapshot::STAGE_ISSUED && ($record->installed === null || Installer::replacementWaits($record)) && !$busy,
             'installing'  => Installer::running($record),
+            'reissuable'  => Reissuer::possible($record) && $snapshot !== null,
+            'renewsFrom'  => Reissuer::dueFrom($record) > 0 && $record->stage === Snapshot::STAGE_ISSUED ? View::date(max(Reissuer::dueFrom($record), time())) : '',
         ]);
     }
 }
