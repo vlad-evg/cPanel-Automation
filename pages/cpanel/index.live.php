@@ -1,0 +1,65 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * cPanel side: the one page of the plugin. It only connects the parts and prints the result inside cPanel's frame;
+ * what happens is decided in SslPlugin\Web\CpanelApp. Runs as the logged-in cPanel account.
+ * Nothing here names the seller: the cPanel side is white-label.
+ */
+
+require '/usr/local/cpanel/php/cpanel.php';
+require '/usr/local/cpanel/3rdparty/sslplugin/src/Autoload.php';
+
+use SslPlugin\Config;
+use SslPlugin\Cpanel\PageFrame;
+use SslPlugin\Cpanel\UapiLive;
+use SslPlugin\Gateway\Client;
+use SslPlugin\Gateway\CurlTransport;
+use SslPlugin\Store\AccountStore;
+use SslPlugin\Store\ServerId;
+use SslPlugin\Version;
+use SslPlugin\View\View;
+use SslPlugin\Web\CpanelApp;
+use SslPlugin\Web\FormGuard;
+
+$cpanel = new CPANEL();
+$config = Config::load();
+$guard  = FormGuard::fromEnvironment();
+$view   = new View('/usr/local/cpanel/3rdparty/sslplugin/templates', ['self' => CpanelApp::SELF, 'guard' => $guard]);
+$frame  = new PageFrame($cpanel, 'SSL Certificates', 'sslplugin');
+
+try {
+    $account = posix_getpwuid(posix_geteuid());
+    $app     = new CpanelApp(
+        new AccountStore((string)($account['dir'] ?? ''), ServerId::current()),
+        new Client(new CurlTransport(), $config->environment()),
+        $config,
+        $guard,
+        $view,
+        new UapiLive($cpanel),
+    );
+    $content = $app->handle((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'), $_GET, $_POST);
+} catch (Throwable $e) {
+    // never a blank page or a PHP error for the customer; the detail goes to cPanel's error log
+    error_log('sslplugin: ' . get_class($e) . ': ' . $e->getMessage() . ' in ' . $e->getFile() . ':' . $e->getLine());
+    $content = $view->render('cpanel/problem', ['title' => 'Something went wrong', 'text' => 'The page could not be shown.', 'code' => 'PAGE']);
+}
+
+// the stylesheet's address changes whenever the file does, so browsers never show a new page with an old look
+$stamp  = (string)(@filemtime(__DIR__ . '/assets/sslplugin.css') ?: 0);
+$accent = $config->accentColour();
+$brand  = $config->brandName();
+
+print $frame->header();
+?>
+<link rel="stylesheet" href="assets/sslplugin.css?v=<?= View::e(rawurlencode(Version::current() . '-' . $stamp)) ?>">
+<div class="sp"<?= $accent !== '' ? ' style="--sp-accent:' . View::e($accent) . '"' : '' ?>>
+<?php if ($brand !== ''): ?>
+    <div class="sp-brand"><span><?= View::e($brand) ?></span></div>
+<?php endif; ?>
+<?= $content ?>
+</div>
+<?php
+print $frame->footer();
+$cpanel->end();

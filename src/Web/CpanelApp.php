@@ -1,0 +1,265 @@
+<?php
+
+declare(strict_types=1);
+
+namespace SslPlugin\Web;
+
+use SslPlugin\Config;
+use SslPlugin\Cpanel\AccountDomains;
+use SslPlugin\Cpanel\KeyService;
+use SslPlugin\Cpanel\Uapi;
+use SslPlugin\Cpanel\UapiException;
+use SslPlugin\Gateway\Client;
+use SslPlugin\Gateway\GatewayException;
+use SslPlugin\Gateway\InvalidTokenException;
+use SslPlugin\Gateway\Token;
+use SslPlugin\Order\EnrollException;
+use SslPlugin\Order\EnrollInputException;
+use SslPlugin\Order\EnrollRequest;
+use SslPlugin\Order\Enroller;
+use SslPlugin\Order\RedeemException;
+use SslPlugin\Order\Redeemer;
+use SslPlugin\Order\Snapshot;
+use SslPlugin\Store\AccountStore;
+use SslPlugin\Store\StoreData;
+use SslPlugin\Store\StoreException;
+use SslPlugin\Support\TraceId;
+use SslPlugin\View\Status;
+use SslPlugin\View\View;
+
+/**
+ * The cPanel side of the plugin: turns a request into the HTML of the content area.
+ * The page file only wires this up and prints the result inside cPanel's frame.
+ *
+ *   ?page=            the account's certificates
+ *   ?page=add         paste a token (POST checks it)
+ *   ?page=configure&id=   choose what the certificate protects (POST places the order)
+ *   ?page=view&id=    one certificate (POST with do=remove takes it off the list)
+ */
+final class CpanelApp
+{
+    public const SELF = 'index.live.php';
+
+    public function __construct(
+        private readonly AccountStore $store,
+        private readonly Client $client,
+        private readonly Config $config,
+        private readonly FormGuard $guard,
+        private readonly View $view,
+        private readonly Uapi $uapi,
+    ) {
+    }
+
+    /**
+     * @param array<string,mixed> $query
+     * @param array<string,mixed> $post
+     */
+    public function handle(string $method, array $query, array $post): string
+    {
+        $page = is_string($query['page'] ?? null) ? $query['page'] : '';
+        try {
+            return match ($page) {
+                ''      => $this->list(),
+                'add'   => $this->add($method, $post),
+                'configure' => $this->configure($method, is_string($query['id'] ?? null) ? $query['id'] : '', $post),
+                'view'  => $this->show($method, is_string($query['id'] ?? null) ? $query['id'] : '', $post),
+                default => $this->list(),
+            };
+        } catch (UapiException $e) {
+            return $this->view->render('cpanel/problem', ['title' => 'cPanel did not answer', 'text' => $e->getMessage(), 'code' => 'CPANEL · ' . TraceId::current()]);
+        } catch (StoreException $e) {
+            return $this->view->render('cpanel/problem', ['title' => 'Your certificate data could not be opened', 'text' => $e->getMessage(), 'code' => 'STORE-' . $e->getCode()]);
+        }
+    }
+
+    /** @param array{title:string,text:string,tone:string}|null $flash */
+    private function list(?array $flash = null): string
+    {
+        $data = $this->store->read();
+        $rows = [];
+        foreach ($data->all() as $record) {
+            $rows[] = [
+                'id'      => $record->id,
+                'name'    => $record->names[0] ?? '',
+                'more'    => max(0, count($record->names) - 1),
+                'status'  => Status::of($record),
+                'problem' => $record->lastError,
+                'expires' => View::date($record->installed['not_after'] ?? null),
+                'added'   => View::date($record->createdAt),
+            ];
+        }
+
+        return $this->view->render('cpanel/list', ['rows' => $rows, 'flash' => $flash, 'moved' => $this->store->isFromAnotherServer($data)]);
+    }
+
+    /** @param array<string,mixed> $post */
+    private function add(string $method, array $post): string
+    {
+        $state = ['pasted' => '', 'error' => null, 'accepted' => null, 'existing' => null];
+        if (strtoupper($method) !== 'POST') {
+            return $this->view->render('cpanel/add', $state);
+        }
+        $pasted = is_string($post['token'] ?? null) ? trim($post['token']) : '';
+        $state['pasted'] = mb_substr($pasted, 0, 200);
+
+        if (!$this->guard->accepts('add', $method, $post)) {
+            $state['error'] = ['title' => 'This page was open for too long', 'text' => 'Please check the token again.', 'code' => ''];
+
+            return $this->view->render('cpanel/add', $state);
+        }
+
+        try {
+            $result = (new Redeemer($this->client, $this->config->environment(), $this->store))->redeem($pasted);
+            $record = $result['record'];
+            $state['pasted'] = '';
+            if ($result['added']) {
+                $state['accepted'] = ['id' => $record->id, 'status' => Status::of($record), 'names' => $record->names];
+            } else {
+                $state['existing'] = ['id' => $record->id, 'name' => $record->names[0] ?? ''];
+            }
+        } catch (InvalidTokenException $e) {
+            $state['error'] = [
+                'title' => 'We couldn\'t recognise this token',
+                'text'  => 'Most often a few characters are missing at the start or end. Copy it again from the e-mail or the order page of your hosting provider.',
+                'code'  => 'TOKEN_FORMAT',
+            ];
+        } catch (RedeemException $e) {
+            $state['error'] = ['title' => 'This token can no longer be used', 'text' => $e->getMessage(), 'code' => 'ORDER_ENDED'];
+        } catch (GatewayException $e) {
+            $state['error'] = [
+                'title' => $e->kind === GatewayException::KIND_TOKEN ? 'We couldn\'t recognise this token' : 'The token could not be checked right now',
+                'text'  => $e->getMessage() . ($e->isTemporary() ? ' Nothing was changed; please try again in a few minutes.' : ''),
+                'code'  => strtoupper($e->kind) . ($e->httpCode ? '-' . $e->httpCode : '') . ' · ' . TraceId::current(),
+            ];
+        }
+
+        return $this->view->render('cpanel/add', $state);
+    }
+
+    /** @param array<string,mixed> $post */
+    private function configure(string $method, string $id, array $post): string
+    {
+        $record = preg_match('/^[0-9a-f]{16}$/', $id) ? $this->store->read()->get($id) : null;
+        if ($record === null) {
+            return $this->list(['title' => 'That certificate is not on your list', 'text' => 'It may have been removed.', 'tone' => 'warning']);
+        }
+        if ($record->stage !== Snapshot::STAGE_NEW || ($record->operation['name'] ?? '') === Enroller::OPERATION) {
+            return $this->show('GET', $id, []);
+        }
+
+        $domains = new AccountDomains($this->uapi);
+        $state   = [
+            'id'      => $id,
+            'domains' => $domains->all(),
+            'values'  => ['email' => $domains->contactEmail(), 'proof' => EnrollRequest::PROOF_AUTO, 'key_type' => KeyService::DEFAULT_TYPE],
+            'errors'  => [],
+            'error'   => null,
+            'keyTypes' => KeyService::TYPES,
+        ];
+        if (strtoupper($method) !== 'POST') {
+            return $this->view->render('cpanel/configure', $state);
+        }
+
+        // what was typed comes back into the form if anything is wrong
+        foreach (['domain', 'wildcard', 'key_type', 'proof', 'first_name', 'last_name', 'email', 'phone'] as $field) {
+            $state['values'][$field] = is_string($post[$field] ?? null) ? mb_substr(trim($post[$field]), 0, 200) : '';
+        }
+        $state['values']['more'] = array_values(array_filter((array)($post['more'] ?? []), 'is_string'));
+
+        if (!$this->guard->accepts('configure:' . $id, $method, $post)) {
+            $state['error'] = ['title' => 'This page was open for too long', 'text' => 'Nothing was sent. Please check the form and send it again.', 'code' => ''];
+
+            return $this->view->render('cpanel/configure', $state);
+        }
+        try {
+            $request = EnrollRequest::fromForm($post, $domains);
+            $this->enroller()->enroll($id, $request);
+        } catch (EnrollInputException $e) {
+            $state['errors'] = $e->errors;
+            $state['error']  = ['title' => 'Please check the marked fields', 'text' => '', 'code' => ''];
+
+            return $this->view->render('cpanel/configure', $state);
+        } catch (EnrollException $e) {
+            if ($e->unconfirmed) {
+                return $this->show('GET', $id, [], ['title' => 'We are not sure the order was placed', 'text' => $e->getMessage(), 'tone' => 'warning', 'code' => $e->reference]);
+            }
+            $state['error'] = ['title' => 'The order could not be placed', 'text' => $e->getMessage(), 'code' => $e->reference];
+
+            return $this->view->render('cpanel/configure', $state);
+        }
+
+        return $this->show('GET', $id, [], ['title' => 'Order placed', 'text' => 'The certificate authority now checks that the domain is yours.', 'tone' => 'success']);
+    }
+
+    private function enroller(): Enroller
+    {
+        return new Enroller($this->client, $this->store, new KeyService($this->uapi, $this->config->brandName() !== '' ? $this->config->brandName() : 'SSL plugin'));
+    }
+
+    /**
+     * @param array<string,mixed> $post
+     * @param array<string,string>|null $flash
+     */
+    private function show(string $method, string $id, array $post, ?array $flash = null): string
+    {
+        $record = preg_match('/^[0-9a-f]{16}$/', $id) ? $this->store->read()->get($id) : null;
+        if ($record === null) {
+            return $this->list(['title' => 'That certificate is not on your list', 'text' => 'It may have been removed.', 'tone' => 'warning']);
+        }
+
+        if (strtoupper($method) === 'POST') {
+            if (($post['do'] ?? '') === 'remove' && $record->installed === null && $record->stage === Snapshot::STAGE_NEW && $record->operation === null && $this->guard->accepts('remove:' . $id, $method, $post)) {
+                $this->store->update(static fn (StoreData $data) => $data->remove($id));
+
+                return $this->list(['title' => 'Removed from your list', 'text' => 'The token itself is untouched: you can add it again at any time.', 'tone' => 'success']);
+            }
+
+            return $this->list(['title' => 'Nothing was changed', 'text' => 'The page was open for too long. Please try again.', 'tone' => 'warning']);
+        }
+
+        // a set-up that was interrupted or never confirmed is settled first
+        if (($record->operation['name'] ?? '') === Enroller::OPERATION) {
+            $record = $this->enroller()->settle($id) ?? $record;
+        }
+
+        // what the Gateway says now; if it cannot be reached the page shows what was last known
+        $snapshot = null;
+        $stale    = null;
+        try {
+            $snapshot = Snapshot::fromGateway($this->client->details(Token::parse($record->token)));
+            $record   = $this->store->update(static function (StoreData $data) use ($id, $snapshot) {
+                $current = $data->get($id);
+                if ($current !== null) {
+                    Redeemer::apply($current, $snapshot);
+                    $data->put($current);
+                }
+
+                return $current;
+            }) ?? $record;
+        } catch (GatewayException | InvalidTokenException | \UnexpectedValueException $e) {
+            $stale = ['text' => $e instanceof GatewayException ? $e->getMessage() : 'The current state could not be read.', 'code' => TraceId::current()];
+        }
+
+        $names = [];
+        foreach ($record->names as $name) {
+            $domain  = $snapshot?->domain($name);
+            $names[] = ['name' => $name, 'proven' => $domain?->isValidated(), 'method' => $domain?->method ?? ''];
+        }
+
+        return $this->view->render('cpanel/view', [
+            'id'        => $record->id,
+            'title'     => $record->names[0] ?? 'New certificate',
+            'status'    => Status::of($record),
+            'stage'     => $record->stage,
+            'names'     => $names,
+            'installed' => $record->installed,
+            'orderRef'  => $record->orderRef,
+            'added'     => View::date($record->createdAt),
+            'checked'   => $record->checkedAt,
+            'stale'     => $stale,
+            'removable' => $record->installed === null,
+            'flash'     => $flash,
+            'busy'      => ($record->operation['name'] ?? '') === Enroller::OPERATION,
+        ]);
+    }
+}

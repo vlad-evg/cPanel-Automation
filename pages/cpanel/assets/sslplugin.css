@@ -1,0 +1,777 @@
+/*
+ * SSL plugin, cPanel side. Hand-written; no framework, no build step.
+ *
+ * Everything lives under .sp so nothing here touches cPanel's own header, menu or footer, and sizes are
+ * in px because the Jupiter frame (Bootstrap 3) sets the root font size to 10px, which breaks rem.
+ * Elements cPanel's stylesheet also styles (a, h1, p, ul, label, button, textarea) are set explicitly.
+ * The hosting provider's accent colour arrives as --sp-accent on the wrapper (WHM > Branding).
+ */
+
+.sp {
+    --sp-accent: #2563eb;
+    --sp-accent-ink: #1d4fbc;
+    --sp-accent-soft: #eef3fd;
+    --sp-on-accent: #fff;
+    --sp-page: #f0f1f3;
+    --sp-card: #fff;
+    --sp-text: #1a1d23;
+    --sp-muted: #f5f6f7;
+    --sp-muted-text: #5b606a;
+    --sp-border: #dfe1e5;
+    --sp-border-strong: #bfc2c8;
+    --sp-success: #2f9e5b;
+    --sp-success-soft: #e9f8ee;
+    --sp-success-ink: #1b6238;
+    --sp-warning: #d9912a;
+    --sp-warning-soft: #fdf3df;
+    --sp-warning-ink: #7a4b12;
+    --sp-danger: #d63a35;
+    --sp-danger-soft: #fdeeed;
+    --sp-danger-ink: #a31f22;
+    --sp-info: #2d8ccf;
+    --sp-info-soft: #eaf4fc;
+    --sp-info-ink: #1d5c93;
+    --sp-radius: 8px;
+
+    box-sizing: border-box;
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 4px 0 32px;
+    color: var(--sp-text);
+    font: 400 14px/1.5 "Open Sans", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    text-align: left;
+}
+
+@supports (color: color-mix(in oklab, red 50%, white)) {
+    .sp {
+        --sp-accent-ink: color-mix(in oklab, var(--sp-accent) 80%, black);
+        --sp-accent-soft: color-mix(in oklab, var(--sp-accent) 9%, white);
+    }
+}
+
+.sp *,
+.sp *::before,
+.sp *::after {
+    box-sizing: border-box;
+}
+
+.sp h1,
+.sp h2,
+.sp h3,
+.sp p,
+.sp ul,
+.sp ol,
+.sp dl,
+.sp dd,
+.sp form {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    font: inherit;
+    color: inherit;
+}
+
+.sp ul,
+.sp ol {
+    list-style: none;
+}
+
+.sp a {
+    color: var(--sp-accent-ink);
+    text-decoration: none;
+}
+
+.sp a:hover {
+    text-decoration: underline;
+}
+
+.sp :focus-visible {
+    outline: 2px solid var(--sp-accent);
+    outline-offset: 2px;
+}
+
+.sp-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+}
+
+/* ---- page head --------------------------------------------------------------------------------- */
+
+.sp-back {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin-bottom: 10px;
+    font-size: 13px;
+    color: var(--sp-muted-text) !important;
+}
+
+.sp-brand {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin-bottom: 18px;
+    padding: 10px 16px;
+    background: var(--sp-card);
+    border: 1px solid var(--sp-border);
+    border-radius: var(--sp-radius);
+}
+
+.sp-brand img {
+    display: block;
+    max-width: 160px;
+    max-height: 40px;
+}
+
+.sp-brand span {
+    font-size: 17px;
+    font-weight: 600;
+}
+
+.sp-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 20px;
+}
+
+.sp h1.sp-title {
+    font-size: 20px;
+    font-weight: 600;
+    line-height: 1.4;
+    letter-spacing: -0.02em;
+}
+
+.sp h2.sp-subtitle {
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.4;
+}
+
+.sp .sp-lead {
+    margin-top: 4px;
+    color: var(--sp-muted-text);
+}
+
+.sp-step {
+    margin-bottom: 4px;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    color: var(--sp-muted-text);
+}
+
+.sp-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+/* ---- buttons ----------------------------------------------------------------------------------- */
+
+.sp .sp-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 36px;
+    padding: 0 14px;
+    border: 1px solid var(--sp-border-strong);
+    border-radius: 6px;
+    background: var(--sp-card);
+    color: var(--sp-text);
+    font: 500 14px/1 inherit;
+    font-family: inherit;
+    white-space: nowrap;
+    text-decoration: none;
+    cursor: pointer;
+    transition: background-color 0.15s, border-color 0.15s;
+}
+
+.sp .sp-btn:hover {
+    background: var(--sp-muted);
+    text-decoration: none;
+}
+
+.sp .sp-btn--primary {
+    border-color: var(--sp-accent);
+    background: var(--sp-accent);
+    color: var(--sp-on-accent);
+}
+
+.sp .sp-btn--primary:hover {
+    border-color: var(--sp-accent-ink);
+    background: var(--sp-accent-ink);
+}
+
+.sp .sp-btn--danger {
+    border-color: var(--sp-danger);
+    color: var(--sp-danger-ink);
+}
+
+.sp .sp-btn--danger:hover {
+    background: var(--sp-danger-soft);
+}
+
+.sp .sp-btn[disabled] {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.sp-icon {
+    width: 15px;
+    height: 15px;
+    flex: none;
+}
+
+/* ---- cards, lists ------------------------------------------------------------------------------ */
+
+.sp-card {
+    margin-bottom: 16px;
+    background: var(--sp-card);
+    border: 1px solid var(--sp-border);
+    border-radius: var(--sp-radius);
+    overflow: hidden;
+}
+
+.sp-card--narrow,
+.sp-notice--narrow {
+    max-width: 720px;
+}
+
+.sp-card__head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--sp-border);
+}
+
+.sp-card__body {
+    padding: 16px;
+}
+
+.sp-grid {
+    display: grid;
+    gap: 16px;
+}
+
+@media (min-width: 800px) {
+    .sp-grid--2 {
+        grid-template-columns: 1fr 1fr;
+        align-items: start;
+    }
+
+    .sp-grid--2 > .sp-card {
+        margin-bottom: 0;
+    }
+}
+
+.sp-list__head,
+.sp-list__row {
+    display: grid;
+    gap: 6px 12px;
+    padding: 12px 16px;
+}
+
+.sp-list__head {
+    display: none;
+    padding-top: 8px;
+    padding-bottom: 8px;
+    background: var(--sp-muted);
+    border-bottom: 1px solid var(--sp-border);
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--sp-muted-text);
+}
+
+.sp-list__row {
+    position: relative;
+    border-bottom: 1px solid var(--sp-border);
+}
+
+.sp-list__row:last-child {
+    border-bottom: 0;
+}
+
+.sp-list__row:hover {
+    background: var(--sp-muted);
+}
+
+.sp-list__cell {
+    min-width: 0;
+    font-size: 13px;
+}
+
+.sp-list__label {
+    color: var(--sp-muted-text);
+}
+
+@media (min-width: 800px) {
+    .sp-list__head,
+    .sp-list__row {
+        grid-template-columns: minmax(0, 2.4fr) minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr);
+        align-items: center;
+    }
+
+    .sp-list__head {
+        display: grid;
+    }
+
+    .sp-list__label {
+        display: none;
+    }
+}
+
+/* the whole row opens the certificate; the link stretches over it */
+.sp .sp-list__name {
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--sp-text);
+    overflow-wrap: anywhere;
+}
+
+.sp .sp-list__name::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+}
+
+.sp-list__sub {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-top: 2px;
+    font-size: 12px;
+    color: var(--sp-muted-text);
+}
+
+.sp .sp-list__problem {
+    grid-column: 1 / -1;
+    font-size: 13px;
+    color: var(--sp-warning-ink);
+}
+
+/* ---- badges ------------------------------------------------------------------------------------ */
+
+.sp-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    border: 1px solid var(--sp-border-strong);
+    border-radius: 999px;
+    background: var(--sp-muted);
+    color: var(--sp-muted-text);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.5;
+    white-space: nowrap;
+}
+
+.sp-badge::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: currentColor;
+}
+
+.sp-badge--success {
+    border-color: rgba(47, 158, 91, 0.4);
+    background: var(--sp-success-soft);
+    color: var(--sp-success-ink);
+}
+
+.sp-badge--warning {
+    border-color: rgba(217, 145, 42, 0.45);
+    background: var(--sp-warning-soft);
+    color: var(--sp-warning-ink);
+}
+
+.sp-badge--danger {
+    border-color: rgba(214, 58, 53, 0.4);
+    background: var(--sp-danger-soft);
+    color: var(--sp-danger-ink);
+}
+
+.sp-badge--info {
+    border-color: rgba(45, 140, 207, 0.4);
+    background: var(--sp-info-soft);
+    color: var(--sp-info-ink);
+}
+
+.sp-tag {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 6px;
+    border: 1px solid var(--sp-border-strong);
+    border-radius: 3px;
+    background: var(--sp-muted);
+    color: var(--sp-muted-text);
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+}
+
+/* ---- notices ----------------------------------------------------------------------------------- */
+
+.sp-notice {
+    margin-bottom: 16px;
+    padding: 12px 16px;
+    border: 1px solid var(--sp-border-strong);
+    border-left-width: 4px;
+    border-radius: var(--sp-radius);
+    background: var(--sp-muted);
+}
+
+.sp .sp-notice__title {
+    font-weight: 600;
+}
+
+.sp .sp-notice__text {
+    margin-top: 2px;
+}
+
+.sp .sp-notice__code {
+    margin-top: 6px;
+    font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    color: var(--sp-muted-text);
+}
+
+.sp-notice__actions {
+    margin-top: 10px;
+}
+
+.sp-notice--success {
+    border-color: var(--sp-success);
+    background: var(--sp-success-soft);
+    color: var(--sp-success-ink);
+}
+
+.sp-notice--warning {
+    border-color: var(--sp-warning);
+    background: var(--sp-warning-soft);
+    color: var(--sp-warning-ink);
+}
+
+.sp-notice--danger {
+    border-color: var(--sp-danger);
+    background: var(--sp-danger-soft);
+    color: var(--sp-danger-ink);
+}
+
+.sp-notice--info {
+    border-color: var(--sp-info);
+    background: var(--sp-info-soft);
+    color: var(--sp-info-ink);
+}
+
+/* ---- forms ------------------------------------------------------------------------------------- */
+
+.sp .sp-label {
+    display: block;
+    margin: 0 0 6px;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--sp-text);
+}
+
+.sp .sp-input {
+    display: block;
+    width: 100%;
+    padding: 9px 12px;
+    border: 1px solid var(--sp-border-strong);
+    border-radius: 6px;
+    background: var(--sp-card);
+    color: var(--sp-text);
+    font: 14px/1.5 inherit;
+    font-family: inherit;
+    box-shadow: none;
+}
+
+.sp .sp-input--code {
+    min-height: 84px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 13px;
+    overflow-wrap: anywhere;
+    resize: vertical;
+}
+
+.sp .sp-input:focus {
+    border-color: var(--sp-accent);
+    outline: 2px solid var(--sp-accent-soft);
+}
+
+.sp .sp-input--bad {
+    border-color: var(--sp-danger);
+}
+
+.sp .sp-help {
+    margin-top: 6px;
+    font-size: 13px;
+    color: var(--sp-muted-text);
+}
+
+.sp-form__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 14px;
+}
+
+/* ---- first use --------------------------------------------------------------------------------- */
+
+.sp-empty {
+    padding: 28px 20px;
+    text-align: center;
+}
+
+.sp-steps {
+    display: grid;
+    gap: 16px;
+    max-width: 780px;
+    margin: 22px auto;
+    text-align: left;
+}
+
+@media (min-width: 700px) {
+    .sp-steps {
+        grid-template-columns: repeat(3, 1fr);
+    }
+}
+
+.sp-steps li {
+    display: flex;
+    gap: 10px;
+}
+
+.sp-steps__n {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    background: var(--sp-accent-soft);
+    color: var(--sp-accent-ink);
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.sp .sp-steps__t {
+    font-weight: 600;
+}
+
+.sp .sp-steps__d {
+    font-size: 13px;
+    color: var(--sp-muted-text);
+}
+
+/* ---- details ----------------------------------------------------------------------------------- */
+
+.sp-facts {
+    display: grid;
+    grid-template-columns: minmax(110px, 0.8fr) minmax(0, 2fr);
+    gap: 8px 12px;
+    font-size: 13px;
+}
+
+.sp-facts dt {
+    font-weight: 400;
+    color: var(--sp-muted-text);
+}
+
+.sp-facts dd {
+    overflow-wrap: anywhere;
+}
+
+.sp-names li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--sp-border);
+    font-size: 13px;
+}
+
+.sp-names li:first-child {
+    padding-top: 0;
+}
+
+.sp-names li:last-child {
+    padding-bottom: 0;
+    border-bottom: 0;
+}
+
+.sp-names__name {
+    font-weight: 500;
+    overflow-wrap: anywhere;
+}
+
+.sp .sp-muted {
+    color: var(--sp-muted-text);
+}
+
+.sp .sp-small {
+    font-size: 13px;
+}
+
+.sp details.sp-confirm > summary {
+    display: inline-flex;
+    list-style: none;
+    cursor: pointer;
+}
+
+.sp details.sp-confirm > summary::-webkit-details-marker {
+    display: none;
+}
+
+.sp details.sp-confirm[open] > summary {
+    display: none;
+}
+
+/* ---- configure ---------------------------------------------------------------------------------- */
+
+.sp-narrow {
+    max-width: 720px;
+}
+
+.sp-stack > * + * {
+    margin-top: 16px;
+}
+
+.sp-stack > .sp-card {
+    margin-bottom: 0;
+}
+
+.sp-row--between {
+    justify-content: space-between;
+    gap: 16px;
+}
+
+.sp .sp-help--top {
+    margin: 0 0 10px;
+}
+
+.sp .sp-error {
+    margin-top: 6px;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--sp-danger-ink);
+}
+
+.sp-fields {
+    display: grid;
+    gap: 14px;
+}
+
+@media (min-width: 620px) {
+    .sp-fields {
+        grid-template-columns: 1fr 1fr;
+    }
+}
+
+.sp .sp-input--select {
+    height: 38px;
+    padding-top: 0;
+    padding-bottom: 0;
+}
+
+.sp-choices {
+    border: 1px solid var(--sp-border);
+    border-radius: 6px;
+    overflow: hidden;
+}
+
+.sp-choices--scroll {
+    max-height: 264px;
+    overflow-y: auto;
+}
+
+.sp-choices li + li {
+    border-top: 1px solid var(--sp-border);
+}
+
+.sp .sp-choice,
+.sp .sp-check {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 0;
+    font-size: 14px;
+    font-weight: 400;
+    color: var(--sp-text);
+    cursor: pointer;
+}
+
+.sp .sp-choice {
+    padding: 9px 12px;
+}
+
+.sp .sp-choice:hover {
+    background: var(--sp-muted);
+}
+
+.sp .sp-choice--tall {
+    align-items: flex-start;
+}
+
+.sp .sp-choice input,
+.sp .sp-check input {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    margin: 0;
+    accent-color: var(--sp-accent);
+}
+
+.sp .sp-choice--tall input {
+    margin-top: 3px;
+}
+
+.sp-choice__main {
+    flex: 1;
+    min-width: 0;
+    font-weight: 500;
+    overflow-wrap: anywhere;
+}
+
+.sp-choice__text {
+    display: block;
+    font-size: 13px;
+    font-weight: 400;
+    color: var(--sp-muted-text);
+}
+
+.sp .sp-check {
+    margin-top: 12px;
+}
+
+.sp details.sp-more > summary {
+    cursor: pointer;
+    list-style: none;
+    border-bottom: 0;
+}
+
+.sp details.sp-more > summary::-webkit-details-marker {
+    display: none;
+}
+
+.sp details.sp-more[open] > summary {
+    border-bottom: 1px solid var(--sp-border);
+}

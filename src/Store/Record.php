@@ -1,0 +1,151 @@
+<?php
+
+declare(strict_types=1);
+
+namespace SslPlugin\Store;
+
+/**
+ * One certificate order the account manages with the plugin: its token, what was last seen at the Gateway,
+ * which cPanel key belongs to it and what is installed.
+ *
+ * The private key itself is never kept here; it stays in cPanel's own SSL storage and is referred to by its ID.
+ */
+final class Record
+{
+    public string $id = '';
+    /** the whole token; the store file is readable by the account only */
+    public string $token = '';
+    public string $vendor = '';
+    /** production or sandbox, fixed when the token was added */
+    public string $environment = '';
+    public string $productId = '';
+    public string $orderRef = '';
+    /** Snapshot::STAGE_* as last seen */
+    public string $stage = '';
+    public string $vendorStatus = '';
+    /** names on the order, the first is the common name @var string[] */
+    public array $names = [];
+
+    /** cPanel ID and type of the key the current request or certificate uses */
+    public string $keyId = '';
+    public string $keyType = '';
+    public string $csrId = '';
+    /** every cPanel key and CSR this record created, so cleanup only ever touches our own @var string[] */
+    public array $ownKeyIds = [];
+    /** @var string[] */
+    public array $ownCsrIds = [];
+
+    /**
+     * The step that is running, written BEFORE the call that changes something at the Gateway or in cPanel,
+     * so an interrupted run can be continued or rolled back: {name, started_at, trace_id, data}.
+     * @var array<string,mixed>|null
+     */
+    public ?array $operation = null;
+
+    /**
+     * The certificate now installed by the plugin: {serial, not_before, not_after, names, key_id, installed_at}.
+     * @var array<string,mixed>|null
+     */
+    public ?array $installed = null;
+
+    public int $createdAt = 0;
+    public int $updatedAt = 0;
+    public int $checkedAt = 0;
+    /** last failure in customer wording, '' when the last run went well */
+    public string $lastError = '';
+
+    /** fields written by a newer plugin version, kept as they are @var array<string,mixed> */
+    private array $extra = [];
+
+    private const MAP = [
+        'id' => 'id', 'token' => 'token', 'vendor' => 'vendor', 'environment' => 'environment',
+        'product_id' => 'productId', 'order_ref' => 'orderRef', 'stage' => 'stage', 'vendor_status' => 'vendorStatus',
+        'names' => 'names', 'key_id' => 'keyId', 'key_type' => 'keyType', 'csr_id' => 'csrId',
+        'own_key_ids' => 'ownKeyIds', 'own_csr_ids' => 'ownCsrIds', 'operation' => 'operation', 'installed' => 'installed',
+        'created_at' => 'createdAt', 'updated_at' => 'updatedAt', 'checked_at' => 'checkedAt', 'last_error' => 'lastError',
+    ];
+
+    public static function create(): self
+    {
+        $record            = new self();
+        $record->id        = bin2hex(random_bytes(8));
+        $record->createdAt = time();
+
+        return $record;
+    }
+
+    /** @param array<string,mixed> $data */
+    public static function fromArray(array $data): self
+    {
+        $record = new self();
+        foreach ($data as $key => $value) {
+            $property = self::MAP[$key] ?? null;
+            if ($property === null) {
+                $record->extra[$key] = $value;
+                continue;
+            }
+            $current = $record->$property;
+            if (is_string($current)) {
+                $record->$property = is_scalar($value) ? (string)$value : '';
+            } elseif (is_int($current)) {
+                $record->$property = (int)$value;
+            } elseif (is_array($current)) {
+                $record->$property = is_array($value) ? array_values(array_map('strval', $value)) : [];
+            } else {
+                $record->$property = is_array($value) ? $value : null;
+            }
+        }
+
+        return $record;
+    }
+
+    /** @return array<string,mixed> */
+    public function toArray(): array
+    {
+        $data = $this->extra;
+        foreach (self::MAP as $key => $property) {
+            $data[$key] = $this->$property;
+        }
+
+        return $data;
+    }
+
+    /** Short hash of the token: finds a record by token without comparing the secret in the open. */
+    public function tokenFingerprint(): string
+    {
+        return substr(hash('sha256', $this->token), 0, 16);
+    }
+
+    public function ownsKey(string $keyId): void
+    {
+        if ($keyId !== '' && !in_array($keyId, $this->ownKeyIds, true)) {
+            $this->ownKeyIds[] = $keyId;
+        }
+    }
+
+    public function ownsCsr(string $csrId): void
+    {
+        if ($csrId !== '' && !in_array($csrId, $this->ownCsrIds, true)) {
+            $this->ownCsrIds[] = $csrId;
+        }
+    }
+
+    /** Keys that must be kept: the one in use now and the one of the installed certificate. @return string[] */
+    public function keysInUse(): array
+    {
+        $ids = [$this->keyId, (string)($this->installed['key_id'] ?? ''), (string)($this->operation['data']['key_id'] ?? '')];
+
+        return array_values(array_unique(array_filter($ids, static fn (string $id): bool => $id !== '')));
+    }
+
+    /** @param array<string,mixed> $data */
+    public function begin(string $name, string $traceId, array $data = []): void
+    {
+        $this->operation = ['name' => $name, 'started_at' => time(), 'trace_id' => $traceId, 'data' => $data];
+    }
+
+    public function finish(): void
+    {
+        $this->operation = null;
+    }
+}

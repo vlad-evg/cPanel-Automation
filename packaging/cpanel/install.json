@@ -1,0 +1,14 @@
+[
+    {
+        "type": "link",
+        "id": "sslplugin",
+        "name": "SSL Certificates",
+        "group_id": "security",
+        "order": 1,
+        "uri": "sslplugin/index.live.php",
+        "feature": "sslplugin",
+        "icon": "sslplugin.svg",
+        "target": "_self",
+        "searchText": "ssl tls https certificate"
+    }
+]

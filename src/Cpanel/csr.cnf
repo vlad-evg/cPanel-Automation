@@ -1,0 +1,9 @@
+# Used only to build certificate requests (SslPlugin\Cpanel\LocalCsr).
+# The server's own openssl.cnf adds placeholder values (C=XX, "Default City") to every request;
+# this file adds nothing, so the request carries exactly what the plugin passes.
+
+[ req ]
+distinguished_name = plugin_dn
+string_mask = utf8only
+
+[ plugin_dn ]

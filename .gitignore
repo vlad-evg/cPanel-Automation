@@ -1,0 +1,4 @@
+/dist/
+/.idea/
+*.log
+/tools/qa.env

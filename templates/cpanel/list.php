@@ -1,0 +1,94 @@
+<?php
+/**
+ * The account's certificates.
+ * @var callable $e
+ * @var string $self
+ * @var array<int,array{id:string,name:string,more:int,status:\SslPlugin\View\Status,problem:string,expires:string,added:string}> $rows
+ * @var array{title:string,text:string,tone:string}|null $flash
+ * @var bool $moved
+ */
+$addUrl = $self . '?page=add';
+?>
+<div class="sp-head">
+    <div>
+        <h1 class="sp-title">Certificates</h1>
+        <p class="sp-lead">Certificates keep your websites secure (https). We renew and replace them for you.</p>
+    </div>
+<?php if ($rows !== []): ?>
+    <a class="sp-btn sp-btn--primary" href="<?= $e($addUrl) ?>">+ Add certificate</a>
+<?php endif; ?>
+</div>
+
+<?php if ($flash !== null): ?>
+<?= $this->part('notice', $flash) ?>
+<?php endif; ?>
+
+<?php if ($moved): ?>
+<?= $this->part('notice', [
+    'tone'  => 'warning',
+    'title' => 'This account was moved from another server',
+    'text'  => 'Your certificates are listed, but automatic replacement is paused until you confirm they should be managed here.',
+]) ?>
+<?php endif; ?>
+
+<?php if ($rows === []): ?>
+<div class="sp-card">
+    <div class="sp-empty">
+        <h2 class="sp-subtitle">Secure your first website</h2>
+        <p class="sp-lead">You have no certificates yet. Adding one takes about a minute.</p>
+        <ol class="sp-steps">
+            <li>
+                <span class="sp-steps__n" aria-hidden="true">1</span>
+                <div>
+                    <p class="sp-steps__t">Paste your token</p>
+                    <p class="sp-steps__d">The code you received from your hosting provider after purchase.</p>
+                </div>
+            </li>
+            <li>
+                <span class="sp-steps__n" aria-hidden="true">2</span>
+                <div>
+                    <p class="sp-steps__t">Choose the domain</p>
+                    <p class="sp-steps__d">Pick which of your websites the certificate should protect.</p>
+                </div>
+            </li>
+            <li>
+                <span class="sp-steps__n" aria-hidden="true">3</span>
+                <div>
+                    <p class="sp-steps__t">Done</p>
+                    <p class="sp-steps__d">We set everything up and keep it renewed. No technical steps for you.</p>
+                </div>
+            </li>
+        </ol>
+        <a class="sp-btn sp-btn--primary" href="<?= $e($addUrl) ?>">+ Add certificate</a>
+    </div>
+</div>
+<?php else: ?>
+<div class="sp-card">
+    <div class="sp-list__head" aria-hidden="true">
+        <span>Domain</span>
+        <span>Status</span>
+        <span>Certificate expires</span>
+        <span>Added</span>
+    </div>
+    <ul>
+<?php foreach ($rows as $row): ?>
+        <li class="sp-list__row">
+            <div class="sp-list__cell">
+                <a class="sp-list__name" href="<?= $e($self . '?page=view&id=' . rawurlencode($row['id'])) ?>"><?= $e($row['name'] !== '' ? $row['name'] : 'New certificate') ?></a>
+<?php if ($row['more'] > 0): ?>
+                <div class="sp-list__sub"><span>+<?= (int)$row['more'] ?> more <?= $row['more'] === 1 ? 'name' : 'names' ?></span></div>
+<?php elseif ($row['name'] === ''): ?>
+                <div class="sp-list__sub"><span>No website chosen yet</span></div>
+<?php endif; ?>
+            </div>
+            <div class="sp-list__cell"><?= $this->part('badge', ['status' => $row['status']]) ?></div>
+            <div class="sp-list__cell"><span class="sp-list__label">Expires </span><?= $row['expires'] !== '' ? $e($row['expires']) : '<span class="sp-muted">Not issued yet</span>' ?></div>
+            <div class="sp-list__cell"><span class="sp-list__label">Added </span><?= $e($row['added']) ?></div>
+<?php if ($row['problem'] !== ''): ?>
+            <p class="sp-list__problem"><?= $e($row['problem']) ?></p>
+<?php endif; ?>
+        </li>
+<?php endforeach; ?>
+    </ul>
+</div>
+<?php endif; ?>

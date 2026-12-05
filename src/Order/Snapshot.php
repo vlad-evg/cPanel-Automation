@@ -1,0 +1,118 @@
+<?php
+
+declare(strict_types=1);
+
+namespace SslPlugin\Order;
+
+/**
+ * What the Gateway says about the order behind a token, reduced to what the plugin uses.
+ *
+ * The amount the seller paid is in the Gateway's answer too (tracker G15). It is dropped here on purpose:
+ * it is the hosting provider's cost and must never reach the account's files or pages.
+ */
+final class Snapshot
+{
+    /** the order is paid but nobody has sent the names and the CSR yet */
+    public const STAGE_NEW = 'new';
+    /** sent to the CA, waiting for validation or issuance (also while a reissue is running) */
+    public const STAGE_PENDING = 'pending';
+    /** a certificate is issued and can be downloaded */
+    public const STAGE_ISSUED = 'issued';
+    /** cancelled, refunded, rejected, revoked or expired: nothing more can be done with this token */
+    public const STAGE_ENDED = 'ended';
+    public const STAGE_UNKNOWN = 'unknown';
+
+    private const ENDED  = ['cancelled', 'canceled', 'refunded', 'rejected', 'revoked', 'expired', 'declined', 'failed'];
+    private const ISSUED = ['active', 'issued', 'valid', 'completed'];
+    private const OPEN   = ['pending', 'processing', 'incomplete', 'new', 'awaiting', 'unpaid'];
+
+    /** @param DomainState[] $domains */
+    public function __construct(
+        public readonly string $stage,
+        /** the Gateway's order status word, lower case */
+        public readonly string $status,
+        /** the CA-side status as the Gateway passes it on, lower case (may be a sentence) */
+        public readonly string $vendorStatus,
+        public readonly string $productId,
+        /** order number at the seller, for support talk only */
+        public readonly string $orderRef,
+        public readonly array $domains,
+    ) {
+    }
+
+    /** @param array<string,mixed> $answer the decoded answer of GET /certificates/tls/{token} */
+    public static function fromGateway(array $answer): self
+    {
+        $order = is_array($answer['order'] ?? null) ? $answer['order'] : [];
+        $item  = [];
+        foreach ((array)($answer['items'] ?? []) as $candidate) {
+            if (is_array($candidate) && ($candidate['type'] ?? 'certificate') === 'certificate') {
+                $item = $candidate;
+                break;
+            }
+        }
+        if ($order === [] && $item === []) {
+            throw new \UnexpectedValueException('The Gateway answer holds no order.');
+        }
+
+        $domains = [];
+        foreach ((array)($item['domains'] ?? []) as $row) {
+            if (is_array($row) && trim((string)($row['name'] ?? '')) !== '') {
+                $domains[] = DomainState::fromGateway($row);
+            }
+        }
+
+        $status = strtolower(trim((string)($order['status'] ?? '')));
+        $vendor = is_array($item['vendor'] ?? null) ? $item['vendor'] : [];
+        $vendorStatus = strtolower(trim((string)($vendor['status'] ?? '')));
+
+        return new self(
+            self::stage($status, $vendorStatus, $domains !== []),
+            $status,
+            $vendorStatus,
+            (string)($item['product_id'] ?? ''),
+            (string)($order['id'] ?? ''),
+            $domains,
+        );
+    }
+
+    /** @return string[] */
+    public function names(): array
+    {
+        return array_map(static fn (DomainState $d): string => $d->name, $this->domains);
+    }
+
+    public function domain(string $name): ?DomainState
+    {
+        $name = strtolower($name);
+        foreach ($this->domains as $domain) {
+            if ($domain->name === $name) {
+                return $domain;
+            }
+        }
+
+        return null;
+    }
+
+    /** True while a reissue is with the CA: the old certificate stays valid and installed meanwhile. */
+    public function reissuePending(): bool
+    {
+        return str_contains(str_replace([' ', '_', '-'], '', $this->vendorStatus), 'reissuepending');
+    }
+
+    private static function stage(string $status, string $vendorStatus, bool $hasNames): string
+    {
+        if (in_array($status, self::ENDED, true)) {
+            return self::STAGE_ENDED;
+        }
+        if (in_array($status, self::ISSUED, true)) {
+            return str_contains(str_replace([' ', '_', '-'], '', $vendorStatus), 'reissuepending') ? self::STAGE_PENDING : self::STAGE_ISSUED;
+        }
+        if (in_array($status, self::OPEN, true)) {
+            // both sellers report a paid, not yet filled-in order as open with no names on it
+            return $hasNames ? self::STAGE_PENDING : self::STAGE_NEW;
+        }
+
+        return self::STAGE_UNKNOWN;
+    }
+}
