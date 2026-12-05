@@ -19,6 +19,7 @@ use SslPlugin\Gateway\Token;
 use SslPlugin\Order\EnrollException;
 use SslPlugin\Order\EnrollInputException;
 use SslPlugin\Order\EnrollRequest;
+use SslPlugin\Order\CertBundle;
 use SslPlugin\Order\Enroller;
 use SslPlugin\Order\InstallException;
 use SslPlugin\Order\Installer;
@@ -29,6 +30,7 @@ use SslPlugin\Order\RedeemException;
 use SslPlugin\Order\Redeemer;
 use SslPlugin\Order\Snapshot;
 use SslPlugin\Store\AccountStore;
+use SslPlugin\Store\Record;
 use SslPlugin\Store\StoreData;
 use SslPlugin\Store\StoreException;
 use SslPlugin\Support\TraceId;
@@ -69,6 +71,19 @@ final class CpanelApp
     {
         $page = is_string($query['page'] ?? null) ? $query['page'] : '';
         try {
+            // an account that came from another server: nothing works until its owner says this server takes over
+            if ($this->store->isFromAnotherServer($this->store->read())) {
+                if (strtoupper($method) === 'POST' && ($post['do'] ?? '') === 'claim') {
+                    if (!$this->guard->accepts('claim', $method, $post)) {
+                        return $this->list(['title' => 'Nothing was changed', 'text' => 'The page was open for too long. Please try again.', 'tone' => 'warning']);
+                    }
+                    $this->store->claim();
+
+                    return $this->list(['title' => 'Your certificates are now managed on this server', 'text' => 'Each one is checked in the next few minutes: whether its private key came along and whether your website uses it.', 'tone' => 'success']);
+                }
+
+                return $this->list();
+            }
             return match ($page) {
                 ''      => $this->list(),
                 'add'   => $this->add($method, $post),
@@ -222,10 +237,11 @@ final class CpanelApp
         $from  = Reissuer::dueFrom($record);
         $state = [
             'id'         => $id,
-            'title'      => (string)($record->installed['names'][0] ?? $record->names[0] ?? ''),
-            'names'      => array_values(array_map('strval', (array)($record->installed['names'] ?? $record->names))),
+            'title'      => (string)($record->names[0] ?? ''),
+            'names'      => array_values(array_map('strval', $record->names)),
             'installed'  => $record->installed,
             'renewsFrom' => $from > time() ? View::date($from) : '',
+            'takeover'   => $record->foreign !== null || $record->manage === 'elsewhere',
             'error'      => null,
         ];
         if (strtoupper($method) !== 'POST') {
@@ -253,6 +269,20 @@ final class CpanelApp
         }
 
         return $this->show('GET', $id, [], ['title' => 'A new certificate was requested', 'text' => 'Your website keeps using the current one until the new one is ready. That usually takes a few minutes.', 'tone' => 'success']);
+    }
+
+    /** @param callable(Record):void $change */
+    private function mark(string $id, callable $change): ?Record
+    {
+        return $this->store->update(static function (StoreData $data) use ($id, $change): ?Record {
+            $record = $data->get($id);
+            if ($record !== null) {
+                $change($record);
+                $data->put($record);
+            }
+
+            return $record;
+        });
     }
 
     private function reissuer(): Reissuer
@@ -288,10 +318,30 @@ final class CpanelApp
 
         $ask     = false;
         $install = false;
+        $mode    = is_string($post['do'] ?? null) ? $post['do'] : '';
         if (strtoupper($method) === 'POST' && ($post['do'] ?? '') === 'check' && $this->guard->accepts('check:' . $id, $method, $post)) {
             $ask = true;
         } elseif (strtoupper($method) === 'POST' && ($post['do'] ?? '') === 'install' && $this->guard->accepts('install:' . $id, $method, $post)) {
             $install = true;
+            if ($record->foreign !== null) {
+                // "look again": the private key may have been uploaded to cPanel since
+                $record = $this->mark($id, static function (Record $r): void {
+                    $r->unseenSince = time();
+                }) ?? $record;
+            }
+        } elseif (strtoupper($method) === 'POST' && in_array($mode, ['elsewhere', 'here'], true) && $this->guard->accepts($mode . ':' . $id, $method, $post)) {
+            // who replaces this certificate: another system (this server only installs), or the plugin again
+            $record = $this->mark($id, static function (Record $r) use ($mode): void {
+                $r->manage = $mode === 'elsewhere' ? 'elsewhere' : '';
+                if ($mode === 'elsewhere') {
+                    $r->lastError = '';
+                } elseif ($r->foreign !== null) {
+                    $r->unseenSince = time();
+                }
+            }) ?? $record;
+            $flash = $mode === 'elsewhere'
+                ? ['title' => 'Left to the other system', 'text' => 'This server no longer replaces this certificate. A new version is installed here once its private key is in cPanel.', 'tone' => 'success']
+                : ['title' => 'Managed here again', 'text' => 'This server replaces the certificate before it expires.', 'tone' => 'success'];
         } elseif (strtoupper($method) === 'POST') {
             if (($post['do'] ?? '') === 'remove' && $record->installed === null && $record->stage === Snapshot::STAGE_NEW && $record->operation === null && $this->guard->accepts('remove:' . $id, $method, $post)) {
                 $this->store->update(static fn (StoreData $data) => $data->remove($id));
@@ -354,7 +404,9 @@ final class CpanelApp
                     : ['title' => 'Certificate installed, with a problem', 'text' => $record->lastError, 'tone' => 'warning'];
             } catch (InstallException $e) {
                 $record = $this->store->read()->get($id) ?? $record;
-                $flash  = ['title' => 'The certificate could not be installed', 'text' => $e->getMessage(), 'tone' => 'danger', 'code' => $e->reference];
+                $flash  = $e->reference === CertBundle::OTHER_KEY
+                    ? ($install ? ['title' => 'The private key is still not on this server', 'text' => 'Nothing was changed on your website.', 'tone' => 'warning'] : $flash)
+                    : ['title' => 'The certificate could not be installed', 'text' => $e->getMessage(), 'tone' => 'danger', 'code' => $e->reference];
             }
         }
 
@@ -382,8 +434,11 @@ final class CpanelApp
             'checkable' => $snapshot !== null && $snapshot->stage === Snapshot::STAGE_PENDING && !$busy,
             'installable' => $record->stage === Snapshot::STAGE_ISSUED && ($record->installed === null || Installer::replacementWaits($record)) && !$busy,
             'installing'  => Installer::running($record),
-            'reissuable'  => Reissuer::possible($record) && $snapshot !== null,
-            'renewsFrom'  => Reissuer::dueFrom($record) > 0 && $record->stage === Snapshot::STAGE_ISSUED ? View::date(max(Reissuer::dueFrom($record), time())) : '',
+            'reissuable'  => Reissuer::possible($record) && $snapshot !== null && $record->foreign === null && $record->manage !== 'elsewhere',
+            'foreign'     => $record->foreign !== null && $record->stage === Snapshot::STAGE_ISSUED,
+            'elsewhere'   => $record->manage === 'elsewhere',
+            'takeover'    => Reissuer::possible($record) && $snapshot !== null,
+            'renewsFrom'  => Reissuer::dueFrom($record) > 0 && $record->stage === Snapshot::STAGE_ISSUED && $record->foreign === null && $record->manage !== 'elsewhere' ? View::date(max(Reissuer::dueFrom($record), time())) : '',
         ]);
     }
 }

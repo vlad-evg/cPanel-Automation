@@ -62,6 +62,9 @@ final class Reissuer
         if ($record->stage !== Snapshot::STAGE_ISSUED || $record->installed === null) {
             return false;
         }
+        if ($record->foreign !== null || $record->manage === 'elsewhere' || $record->unseenSince > 0) {
+            return false; // replaced somewhere else: never automatic, the owner decides
+        }
         if ($record->operation !== null && (($record->operation['name'] ?? '') === self::OPERATION || $now - (int)($record->operation['started_at'] ?? 0) < self::RUNNING_FOR)) {
             return false; // an open replacement is settled first; anything else that just started is left alone
         }
@@ -76,8 +79,14 @@ final class Reissuer
     /** True when a replacement can be started by hand: an installed, current certificate and nothing else going on. */
     public static function possible(Record $record): bool
     {
-        return $record->stage === Snapshot::STAGE_ISSUED && $record->installed !== null && $record->operation === null
-            && $record->keyId !== '' && $record->keyId === (string)($record->installed['key_id'] ?? '');
+        if ($record->stage !== Snapshot::STAGE_ISSUED || $record->operation !== null) {
+            return false;
+        }
+        if ($record->foreign !== null || $record->manage === 'elsewhere') {
+            return true; // taking over a certificate that was replaced somewhere else
+        }
+
+        return $record->installed !== null && $record->keyId !== '' && $record->keyId === (string)($record->installed['key_id'] ?? '');
     }
 
     /** When the next automatic attempt may run after failures; 0 when there were none. */
@@ -108,7 +117,7 @@ final class Reissuer
             if ($record->operation !== null) {
                 throw new ReissueException('A replacement was already requested and has not been confirmed yet. It is checked again automatically.', $trace, true);
             }
-            if ($record->stage !== Snapshot::STAGE_ISSUED || $record->keyId !== (string)($record->installed['key_id'] ?? $record->keyId)) {
+            if ($record->stage !== Snapshot::STAGE_ISSUED || ($record->installed !== null && $record->keyId !== (string)($record->installed['key_id'] ?? ''))) {
                 return $record; // the earlier request turned out to be placed
             }
         }
@@ -292,6 +301,9 @@ final class Reissuer
     {
         $r->keyId           = $keyId;
         $r->keyType         = $keyType;
+        $r->foreign         = null; // from here on the order's certificate is made for a key of this server
+        $r->manage          = '';
+        $r->unseenSince     = 0;
         $r->reissueFailures = 0;
         $r->recheckedAt     = 0;
         $r->installTriedAt  = 0;

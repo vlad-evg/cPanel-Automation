@@ -62,6 +62,22 @@ final class Record
     public int $reissueTriedAt = 0;
     public int $reissueFailures = 0;
 
+    /**
+     * Since when a certificate may be waiting that the plugin has not looked at: issued without a request
+     * from here, or the account was moved. 0 = nothing to look at.
+     */
+    public int $unseenSince = 0;
+    /**
+     * Set when the order's current certificate was issued for a private key this server does not have
+     * (replaced somewhere else): {seen_at}. Nothing automatic happens with it until the owner decides.
+     * @var array<string,mixed>|null
+     */
+    public ?array $foreign = null;
+    /** when the order's certificate files were last downloaded and compared with what is installed */
+    public int $filesSeenAt = 0;
+    /** '' = the plugin replaces the certificate itself; 'elsewhere' = another system does, this server only installs */
+    public string $manage = '';
+
     public int $createdAt = 0;
     public int $updatedAt = 0;
     public int $checkedAt = 0;
@@ -78,6 +94,7 @@ final class Record
         'own_key_ids' => 'ownKeyIds', 'own_csr_ids' => 'ownCsrIds', 'operation' => 'operation', 'installed' => 'installed',
         'proofs' => 'proofs', 'rechecked_at' => 'recheckedAt', 'install_tried_at' => 'installTriedAt',
         'reissue_tried_at' => 'reissueTriedAt', 'reissue_failures' => 'reissueFailures',
+        'unseen_since' => 'unseenSince', 'files_seen_at' => 'filesSeenAt', 'foreign' => 'foreign', 'manage' => 'manage',
         'created_at' => 'createdAt', 'updated_at' => 'updatedAt', 'checked_at' => 'checkedAt', 'last_error' => 'lastError',
     ];
 

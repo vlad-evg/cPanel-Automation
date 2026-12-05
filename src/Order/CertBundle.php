@@ -10,6 +10,9 @@ namespace SslPlugin\Order;
  */
 final class CertBundle
 {
+    /** reference of the exception when the files hold a certificate, but for another private key */
+    public const OTHER_KEY = 'OTHER-KEY';
+
     /**
      * @param string[] $names every name the certificate covers, lower case
      */
@@ -23,6 +26,26 @@ final class CertBundle
         public readonly int $notAfter,
         public readonly array $names,
     ) {
+    }
+
+    /**
+     * Every certificate in the files, in PEM.
+     *
+     * @param array<int,mixed> $files
+     * @return string[]
+     */
+    public static function certificates(array $files): array
+    {
+        $all = [];
+        foreach ($files as $file) {
+            $content = is_array($file) ? (string)($file['content'] ?? '') : '';
+            preg_match_all('/-----BEGIN CERTIFICATE-----[A-Za-z0-9+\/=\s]+-----END CERTIFICATE-----/', $content, $found);
+            foreach ($found[0] as $pem) {
+                $all[] = trim($pem);
+            }
+        }
+
+        return $all;
     }
 
     /**
@@ -54,7 +77,7 @@ final class CertBundle
             }
         }
         if ($leaf === null) {
-            throw new InstallException('The certificate was issued for another private key than the one kept in cPanel, so it cannot be installed here.');
+            throw new InstallException('The certificate was issued for another private key than the one kept in cPanel, so it cannot be installed here.', self::OTHER_KEY);
         }
 
         // the chain, walking from the certificate to its issuer and on; anything left over goes last

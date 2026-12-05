@@ -41,9 +41,15 @@ final class Installer
     /** True when the record holds an issued certificate that is not installed yet: a first one, or a replacement. */
     public static function due(Record $record): bool
     {
-        return $record->stage === Snapshot::STAGE_ISSUED && $record->keyId !== '' && !self::running($record)
-            && ($record->operation['name'] ?? '') !== Reissuer::OPERATION
-            && ($record->installed === null || self::replacementWaits($record));
+        if ($record->stage !== Snapshot::STAGE_ISSUED || self::running($record) || ($record->operation['name'] ?? '') === Reissuer::OPERATION) {
+            return false;
+        }
+        if ($record->unseenSince > 0) {
+            return true; // a certificate nobody here asked for may be waiting: look at it
+        }
+
+        // one that turned out to belong to another key is left alone until the owner decides or asks to look again
+        return $record->foreign === null && ($record->installed === null || self::replacementWaits($record));
     }
 
     /** True when a certificate is installed and the order has moved on to a newer key since. */
@@ -71,19 +77,18 @@ final class Installer
             if (self::running($r)) {
                 throw new InstallException('This certificate is being installed right now. Please reload the page in a minute.');
             }
-            if ($r->keyId === '') {
-                throw new InstallException('The private key of this certificate is not known to the plugin, so it cannot be installed from here.');
-            }
             $r->begin(self::OPERATION, $trace);
             $r->installTriedAt = time();
         });
 
         try {
-            $key    = $this->keys->keyText($record->keyId);
-            $bundle = $this->fetch($record, $key);
-            $sites  = $this->targets($bundle);
+            [$bundle, $key, $keyId] = $this->fetch($record);
+            if ($bundle === null) {
+                throw $this->foreign($recordId);
+            }
+            $sites = $this->targets($bundle);
         } catch (InstallException $e) {
-            throw $this->fail($recordId, $e);
+            throw $e->reference === CertBundle::OTHER_KEY ? $e : $this->fail($recordId, $e);
         } catch (UapiException $e) {
             throw $this->fail($recordId, new InstallException($e->getMessage(), 'CPANEL · ' . $trace));
         }
@@ -100,8 +105,13 @@ final class Installer
             throw $this->fail($recordId, new InstallException('The certificate could not be installed. ' . reset($failed), 'INSTALL · ' . $trace));
         }
 
-        $record = $this->change($recordId, static function (Record $r) use ($bundle, $done, $failed): void {
-            $r->installed = [
+        $record = $this->change($recordId, static function (Record $r) use ($bundle, $done, $failed, $keyId): void {
+            $r->keyId       = $keyId; // the key the certificate really belongs to (it may have been found in cPanel)
+            $r->unseenSince = 0;
+            $r->filesSeenAt = time();
+            $r->foreign     = null;
+            $since          = ($r->installed['fingerprint'] ?? '') === $bundle->fingerprint ? (int)($r->installed['installed_at'] ?? 0) : 0;
+            $r->installed   = [
                 'fingerprint'  => $bundle->fingerprint,
                 'serial'       => $bundle->serial,
                 'not_before'   => $bundle->notBefore,
@@ -109,7 +119,7 @@ final class Installer
                 'names'        => $bundle->names,
                 'sites'        => $done,
                 'key_id'       => $r->keyId,
-                'installed_at' => time(),
+                'installed_at' => $since > 0 ? $since : time(), // a daily look at the same certificate is not a new install
             ];
             $r->lastError = $failed === [] ? '' : 'Installed, but not on every website: ' . implode('; ', array_map(static fn (string $s, string $why): string => $s . ' (' . $why . ')', array_keys($failed), $failed));
             $r->finish();
@@ -118,15 +128,63 @@ final class Installer
         return ['record' => $record, 'sites' => $results];
     }
 
-    private function fetch(Record $record, string $key): CertBundle
+    /**
+     * The order's current certificate with the private key it belongs to: the record's own key, or failing that
+     * any key in cPanel that fits (uploaded by the customer, or moved here with the account).
+     *
+     * @return array{0:?CertBundle,1:string,2:string} bundle (null when no key here fits), key text, key ID
+     */
+    private function fetch(Record $record): array
     {
         try {
             $answer = $this->client->files(Token::parse($record->token));
         } catch (GatewayException $e) {
             throw new InstallException('The certificate could not be downloaded. ' . $e->getMessage(), strtoupper($e->kind) . ($e->httpCode ? '-' . $e->httpCode : '') . ' · ' . TraceId::current());
         }
+        $files = (array)($answer['files'] ?? []);
 
-        return CertBundle::fromFiles((array)($answer['files'] ?? []), $key);
+        if ($record->keyId !== '') {
+            try {
+                $key = $this->keys->keyText($record->keyId);
+
+                return [CertBundle::fromFiles($files, $key), $key, $record->keyId];
+            } catch (UapiException $e) {
+                // the key is gone from cPanel: look for another that fits
+            } catch (InstallException $e) {
+                if ($e->reference !== CertBundle::OTHER_KEY) {
+                    throw $e;
+                }
+            }
+        }
+        $certificates = CertBundle::certificates($files);
+        if ($certificates === []) {
+            throw new InstallException('The certificate files could not be read.');
+        }
+        $found = $this->keys->findKeyFor($certificates);
+        if ($found === null) {
+            return [null, '', ''];
+        }
+
+        return [CertBundle::fromFiles($files, $found['text']), $found['text'], $found['id']];
+    }
+
+    /** The order's certificate belongs to a key that is not on this server: note it and leave the decision to the owner. */
+    private function foreign(string $recordId): InstallException
+    {
+        $e = new InstallException(
+            'A newer certificate was issued for this order somewhere else, with a private key this server does not have. Nothing was changed on your website.',
+            CertBundle::OTHER_KEY,
+        );
+        $this->change($recordId, static function (Record $r) use ($e): void {
+            $r->foreign     = ['seen_at' => time()];
+            $r->unseenSince = 0;
+            $r->filesSeenAt = time();
+            // a certificate that is managed elsewhere on purpose is not a problem to report
+            $r->lastError   = $r->manage === 'elsewhere' ? '' : $e->getMessage();
+            $r->finish();
+        });
+
+        return $e;
     }
 
     /**

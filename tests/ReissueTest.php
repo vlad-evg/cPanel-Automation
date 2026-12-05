@@ -96,6 +96,7 @@ $add = static function (string $dir, int $left = 10, int $life = 200, ?callable 
     $record->keyType   = 'ecdsa-prime256v1';
     $record->ownKeyIds = ['key-old'];
     $record->checkedAt = time();
+    $record->filesSeenAt = time();
     $record->installed = ['fingerprint' => CertBundle::fingerprintOf($old['cert']), 'serial' => '01', 'not_before' => time() - ($life - $left) * $day, 'not_after' => time() + $left * $day,
         'names' => $record->names, 'sites' => ['example.tld'], 'key_id' => 'key-old', 'installed_at' => time() - $day];
     if ($more !== null) {

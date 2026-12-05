@@ -97,14 +97,17 @@ return [
         same($r->id, $store->read()->findByFingerprint(substr(hash('sha256', 'secret-token'), 0, 16))->id);
         same(null, $store->read()->findByFingerprint('0000000000000000'));
     },
-    'store: data from another server is noticed, then adopted on the next change' => static function () use ($home, $record): void {
+    'store: data from another server stays marked through changes, until it is claimed' => static function () use ($home, $record): void {
         $dir = $home();
         (new AccountStore($dir, 'server-a'))->update(static fn (StoreData $d) => $d->put($record()));
 
         $moved = new AccountStore($dir, 'server-b');
         check($moved->isFromAnotherServer($moved->read()), 'the move is noticed');
         $moved->update(static fn (StoreData $d) => null);
-        check(!$moved->isFromAnotherServer($moved->read()), 'adopted after a change here');
+        check($moved->isFromAnotherServer($moved->read()), 'a change here does not adopt it');
+        $moved->claim();
+        check(!$moved->isFromAnotherServer($moved->read()), 'claimed');
+        same(1, count($moved->read()->all()), 'nothing is lost');
     },
     'store: damaged data is refused and left as it is' => static function () use ($home): void {
         $dir = $home();

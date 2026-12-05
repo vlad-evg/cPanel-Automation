@@ -76,8 +76,11 @@ final class AccountStore
         $lock = $this->lock(LOCK_EX);
         try {
             $data   = $this->load();
+            $moved  = $this->isFromAnotherServer($data);
             $result = $change($data);
-            $data->serverId = $this->serverId;
+            if (!$moved) {
+                $data->serverId = $this->serverId;
+            }
             $this->save($data);
 
             return $result;
@@ -87,8 +90,31 @@ final class AccountStore
     }
 
     /**
+     * The account owner confirmed that this server now looks after the certificates: the store becomes this
+     * server's, and every issued certificate is looked at again (is its key here, does the website serve it).
+     */
+    public function claim(): void
+    {
+        $this->prepareDirectory();
+        $lock = $this->lock(LOCK_EX);
+        try {
+            $data = $this->load();
+            foreach ($data->all() as $record) {
+                if ($record->stage === 'issued') {
+                    $record->unseenSince = time();
+                    $data->put($record);
+                }
+            }
+            $data->serverId = $this->serverId;
+            $this->save($data);
+        } finally {
+            $this->unlock($lock);
+        }
+    }
+
+    /**
      * True when the data was last written on another server (account moved or restored from a backup).
-     * The first update on this server adopts it; callers decide before that whether to pause.
+     * It stays that way, and everything automatic is paused, until claim() is called.
      */
     public function isFromAnotherServer(StoreData $data): bool
     {

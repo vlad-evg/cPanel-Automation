@@ -63,9 +63,14 @@ final class AccountJob
      */
     public function run(): array
     {
-        $records = $this->store->read()->all();
+        $data    = $this->store->read();
+        $records = $data->all();
         if ($records === []) {
             return ['ran' => false, 'certificates' => []];
+        }
+        if ($this->store->isFromAnotherServer($data)) {
+            // moved or restored from another server: nothing is touched until the account owner confirms
+            return ['ran' => false, 'certificates' => $this->summary('Moved from another server: waiting for the account owner to confirm it in cPanel.')];
         }
         $lock = @fopen($this->store->directory() . '/job.lock', 'c');
         if ($lock === false || !flock($lock, LOCK_EX | LOCK_NB)) {
@@ -121,13 +126,29 @@ final class AccountJob
                 return;
             }
 
+            if ($snapshot->stage === Snapshot::STAGE_ISSUED && $record->unseenSince === 0 && ($record->installed !== null || $record->foreign !== null)
+                && time() - $record->filesSeenAt >= self::QUIET_CHECK) {
+                // Once a day the certificate itself is compared with what is installed. That is how a certificate
+                // replaced somewhere else is noticed (the order's status does not show it), how a key uploaded
+                // since is picked up, and how a website that lost its certificate gets it back.
+                $record = $this->store->update(static function (StoreData $data) use ($id): ?Record {
+                    $current = $data->get($id);
+                    if ($current !== null) {
+                        $current->unseenSince = time();
+                        $data->put($current);
+                    }
+
+                    return $current;
+                }) ?? $record;
+            }
+
             if ($snapshot->stage === Snapshot::STAGE_PENDING) {
                 $this->prover->prove($id, $snapshot, time() - $record->recheckedAt >= self::RECHECK_EVERY);
             } elseif ($record->proofs !== null && in_array($snapshot->stage, [Snapshot::STAGE_ISSUED, Snapshot::STAGE_ENDED], true)) {
                 $this->prover->cleanup($id);
             }
 
-            if (Installer::due($record) && ($record->lastError === '' || time() - $record->installTriedAt >= self::INSTALL_RETRY)) {
+            if (Installer::due($record) && ($record->lastError === '' || $record->unseenSince > 0 || time() - $record->installTriedAt >= self::INSTALL_RETRY)) {
                 $record = $this->installer->install($id)['record'];
             }
 
@@ -170,8 +191,11 @@ final class AccountJob
         }
     }
 
-    /** @return array<int,array<string,mixed>> */
-    private function summary(): array
+    /**
+     * @param string $paused when set, why the whole account is waiting; shown instead of each certificate's own state
+     * @return array<int,array<string,mixed>>
+     */
+    private function summary(string $paused = ''): array
     {
         $rows = [];
         foreach ($this->store->read()->all() as $record) {
@@ -182,7 +206,7 @@ final class AccountJob
                 'installed'  => $record->installed !== null,
                 'not_after'  => (int)($record->installed['not_after'] ?? 0),
                 'sites'      => array_values(array_map('strval', (array)($record->installed['sites'] ?? []))),
-                'problem'    => $record->lastError,
+                'problem'    => $paused !== '' ? $paused : $record->lastError,
                 'checked_at' => $record->checkedAt,
             ];
         }

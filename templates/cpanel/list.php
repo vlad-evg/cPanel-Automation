@@ -5,7 +5,8 @@
  * @var string $self
  * @var array<int,array{id:string,name:string,more:int,status:\SslPlugin\View\Status,problem:string,expires:string,added:string}> $rows
  * @var array{title:string,text:string,tone:string}|null $flash
- * @var bool $moved
+ * @var bool $moved  the data was written on another server and is not confirmed for this one yet
+ * @var \SslPlugin\Web\FormGuard $guard
  */
 $addUrl = $self . '?page=add';
 ?>
@@ -27,8 +28,13 @@ $addUrl = $self . '?page=add';
 <?= $this->part('notice', [
     'tone'  => 'warning',
     'title' => 'This account was moved from another server',
-    'text'  => 'Your certificates are listed, but automatic replacement is paused until you confirm they should be managed here.',
+    'text'  => 'Your certificates are listed, but nothing is checked, replaced or installed until you confirm that this server should look after them. If the old server is still running with this account, leave it to the old one: two servers replacing the same certificate cancel each other out.',
 ]) ?>
+<form method="post" action="<?= $e($self) ?>" class="sp-form__actions">
+    <input type="hidden" name="<?= $e($guard::FIELD) ?>" value="<?= $e($guard->token('claim')) ?>">
+    <input type="hidden" name="do" value="claim">
+    <button class="sp-btn sp-btn--primary" type="submit">Manage them on this server</button>
+</form>
 <?php endif; ?>
 
 <?php if ($rows === []): ?>

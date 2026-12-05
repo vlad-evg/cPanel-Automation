@@ -86,6 +86,36 @@ final class KeyService
     }
 
     /**
+     * Looks through the private keys kept in cPanel for the one a certificate was issued for, whoever put it
+     * there (uploaded by the customer, moved with the account). Null when cPanel has no such key.
+     *
+     * @param string[] $certificates PEM; the first one that has a key wins
+     * @return array{id:string,text:string}|null
+     */
+    public function findKeyFor(array $certificates, int $limit = 60): ?array
+    {
+        $found = null;
+        foreach (array_slice($this->listKeys(), 0, $limit) as $key) {
+            try {
+                $text = $this->keyText($key['id']);
+            } catch (UapiException $e) {
+                continue;
+            }
+            foreach ($certificates as $certificate) {
+                if (@openssl_x509_check_private_key($certificate, $text)) {
+                    $found = ['id' => $key['id'], 'text' => $text];
+                    break 2;
+                }
+            }
+        }
+        while (openssl_error_string() !== false) {
+            // drain OpenSSL's message queue so later calls do not report these
+        }
+
+        return $found;
+    }
+
+    /**
      * Removes the plugin's own keys and requests that nothing needs any more.
      *
      * A key is kept when a record still refers to it ($keep) or when ANY certificate stored in cPanel
