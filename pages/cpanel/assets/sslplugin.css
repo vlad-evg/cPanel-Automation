@@ -813,3 +813,58 @@
     grid-template-columns: 70px minmax(0, 1fr);
     margin: 6px 0 0;
 }
+
+/* ---- WHM: overview of all accounts -------------------------------------------------------------- */
+
+.sp--whm {
+    max-width: 1100px;
+    padding: 4px 0 24px;
+}
+
+.sp-stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 12px;
+    margin: 0 0 16px;
+}
+
+.sp-stat {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 12px 14px;
+    border: 1px solid var(--sp-border);
+    border-radius: var(--sp-radius);
+    background: var(--sp-card);
+}
+
+.sp-stat__n {
+    font-size: 22px;
+    font-weight: 600;
+    line-height: 1.2;
+}
+
+.sp-stat__l {
+    font-size: 12px;
+    color: var(--sp-muted-text);
+}
+
+.sp-stat--warn {
+    border-color: var(--sp-warning);
+    background: var(--sp-warning-soft);
+}
+
+@media (min-width: 720px) {
+    .sp-list--whm .sp-list__head,
+    .sp-list--whm .sp-list__row {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1.2fr) minmax(0, 1.3fr) minmax(0, 1fr);
+    }
+}
+
+.sp .sp-input--short {
+    max-width: 140px;
+}
+
+.sp .sp-foot {
+    margin-top: 16px;
+}

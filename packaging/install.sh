@@ -14,6 +14,8 @@ WHMDIR=/usr/local/cpanel/whostmgr/docroot/cgi/$ID
 echo "Core -> $CORE"
 rm -rf "$CORE.new" && mkdir -p "$CORE.new"
 cp -r "$SRC/src" "$SRC/bin" "$SRC/templates" "$SRC/VERSION" "$CORE.new/"
+# the one stylesheet, also used by the WHM page (which cannot link to a theme folder)
+mkdir "$CORE.new/assets" && cp "$SRC/pages/cpanel/assets/sslplugin.css" "$CORE.new/assets/"
 chown -R root:root "$CORE.new" && chmod -R u=rwX,go=rX "$CORE.new"
 rm -rf "$CORE.old"; [ -d "$CORE" ] && mv "$CORE" "$CORE.old"
 mv "$CORE.new" "$CORE" && rm -rf "$CORE.old"
