@@ -17,6 +17,7 @@ ini_set('serialize_precision', '-1'); // amounts print as 41.73, not 41.72999999
  *   sslplugin.php store:remove ID               take a certificate off the list (its keys go with the next key:cleanup)
  *   sslplugin.php key:new ID NAMES CC STATE CITY ORG [TYPE]   new key + CSR in cPanel for a certificate
  *   sslplugin.php key:cleanup                   remove the plugin's own keys and requests nothing needs
+ *   sslplugin.php reissue:run ID                replace a certificate now: new key, new request (the old one stays installed meanwhile)
  *   sslplugin.php job:run                       the unattended run for this account (started by the server's scheduler)
  *
  * SSLPLUGIN_ENV=sandbox switches TheSSLStore tokens to the sandbox Gateway.
@@ -42,6 +43,8 @@ use SslPlugin\Order\Installer;
 use SslPlugin\Order\Prover;
 use SslPlugin\Order\RedeemException;
 use SslPlugin\Order\Redeemer;
+use SslPlugin\Order\ReissueException;
+use SslPlugin\Order\Reissuer;
 use SslPlugin\Store\AccountStore;
 use SslPlugin\Store\ServerId;
 use SslPlugin\Store\StoreData;
@@ -159,17 +162,32 @@ try {
                 new Prover($client, $files, $sites, new ProofFile(dirname($files->directory())), new ProofDns($uapi)),
                 new Installer($client, $files, $keys, $sites, new SiteCertificates($uapi)),
                 $keys,
+                new Reissuer($client, $files, $keys),
             );
             echo json_encode($job->run(), JSON_UNESCAPED_SLASHES), "\n";
             exit(0);
 
+        case 'reissue:run':
+            if (posix_geteuid() === 0) {
+                fwrite(STDERR, "Account work never runs as root.\n");
+                exit(2);
+            }
+            $mode   = getenv('SSLPLUGIN_ENV') === 'sandbox' ? new Environment(Environment::SANDBOX) : Config::load()->environment();
+            $files  = $store();
+            $record = (new Reissuer(new Client(new CurlTransport(), $mode), $files, new KeyService(new UapiCli(), Config::load()->brandName() !== '' ? Config::load()->brandName() : 'SSL plugin')))->reissue((string)($argv[2] ?? ''));
+            $print(['stage' => $record->stage, 'vendor_status' => $record->vendorStatus, 'key_id' => $record->keyId, 'installed_key_id' => (string)($record->installed['key_id'] ?? '')]);
+            exit(0);
+
         default:
-            fwrite(STDERR, "Commands: version, token:info, gateway:details, token:redeem (token on standard input), store:list, store:remove, key:new, key:cleanup, job:run\n");
+            fwrite(STDERR, "Commands: version, token:info, gateway:details, token:redeem (token on standard input), store:list, store:remove, key:new, key:cleanup, reissue:run, job:run\n");
             exit($command === 'help' ? 0 : 2);
     }
 } catch (InvalidTokenException $e) {
     fwrite(STDERR, $e->getMessage() . "\n");
     exit(3);
+} catch (ReissueException $e) {
+    fwrite(STDERR, $e->getMessage() . ($e->reference !== '' ? ' [' . $e->reference . ']' : '') . "\n");
+    exit(6);
 } catch (RedeemException | StoreException | UapiException | InvalidArgumentException $e) {
     fwrite(STDERR, $e->getMessage() . "\n");
     exit(5);

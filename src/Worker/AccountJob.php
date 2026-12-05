@@ -16,6 +16,8 @@ use SslPlugin\Order\InstallException;
 use SslPlugin\Order\Installer;
 use SslPlugin\Order\Prover;
 use SslPlugin\Order\Redeemer;
+use SslPlugin\Order\ReissueException;
+use SslPlugin\Order\Reissuer;
 use SslPlugin\Order\Snapshot;
 use SslPlugin\Store\AccountStore;
 use SslPlugin\Store\Record;
@@ -30,6 +32,7 @@ use SslPlugin\Store\StoreException;
  *   waiting for validation         -> keep the proof in place, ask the authority to look
  *   issued                         -> install; a failed install is tried again later, not every run
  *   issued or ended                -> take the validation proofs away
+ *   installed, close to its end    -> request a replacement with a new key (then validation and install as above)
  *   at the end                     -> delete keys of the plugin that nothing uses any more
  *
  * One certificate failing never stops the others. Only one run per account at a time.
@@ -50,6 +53,7 @@ final class AccountJob
         private readonly Prover $prover,
         private readonly Installer $installer,
         private readonly KeyService $keys,
+        private readonly Reissuer $reissuer,
     ) {
     }
 
@@ -93,6 +97,12 @@ final class AccountJob
                     return; // still unknown whether the order was placed
                 }
             }
+            if (($record->operation['name'] ?? '') === Reissuer::OPERATION) {
+                $record = $this->reissuer->settle($id) ?? $record;
+                if (($record->operation['name'] ?? '') === Reissuer::OPERATION) {
+                    return; // still unknown whether the replacement was requested
+                }
+            }
             if (!$this->needsLook($record)) {
                 return;
             }
@@ -118,9 +128,14 @@ final class AccountJob
             }
 
             if (Installer::due($record) && ($record->lastError === '' || time() - $record->installTriedAt >= self::INSTALL_RETRY)) {
-                $this->installer->install($id);
+                $record = $this->installer->install($id)['record'];
             }
-        } catch (InstallException | EnrollException $e) {
+
+            // close to its end: ask for the next certificate while the current one keeps working
+            if (Reissuer::due($record)) {
+                $this->reissuer->reissue($id);
+            }
+        } catch (InstallException | EnrollException | ReissueException $e) {
             // already written to the record in customer wording
         } catch (GatewayException | InvalidTokenException | UapiException | StoreException | \UnexpectedValueException $e) {
             // a Gateway or cPanel hiccup: the next run tries again; nothing is recorded against the certificate
@@ -132,7 +147,7 @@ final class AccountJob
         return match ($record->stage) {
             Snapshot::STAGE_NEW     => false, // the customer has not chosen a website yet
             Snapshot::STAGE_PENDING => true,
-            Snapshot::STAGE_ISSUED  => $record->installed === null || time() - $record->checkedAt >= self::QUIET_CHECK,
+            Snapshot::STAGE_ISSUED  => Installer::due($record) || Reissuer::due($record) || time() - $record->checkedAt >= self::QUIET_CHECK,
             Snapshot::STAGE_ENDED   => $record->proofs !== null,
             default                 => time() - $record->checkedAt >= self::RECHECK_EVERY,
         };

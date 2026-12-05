@@ -26,7 +26,7 @@ final class Record
     /** names on the order, the first is the common name @var string[] */
     public array $names = [];
 
-    /** cPanel ID and type of the key the current request or certificate uses */
+    /** cPanel ID and type of the key the order's latest request or certificate uses (during a replacement: the new one) */
     public string $keyId = '';
     public string $keyType = '';
     public string $csrId = '';
@@ -58,6 +58,9 @@ final class Record
     public int $recheckedAt = 0;
     /** when an install was last tried, so a failing one is not repeated on every run */
     public int $installTriedAt = 0;
+    /** when a replacement (reissue) was last started, and how many attempts in a row placed nothing */
+    public int $reissueTriedAt = 0;
+    public int $reissueFailures = 0;
 
     public int $createdAt = 0;
     public int $updatedAt = 0;
@@ -74,6 +77,7 @@ final class Record
         'names' => 'names', 'key_id' => 'keyId', 'key_type' => 'keyType', 'csr_id' => 'csrId',
         'own_key_ids' => 'ownKeyIds', 'own_csr_ids' => 'ownCsrIds', 'operation' => 'operation', 'installed' => 'installed',
         'proofs' => 'proofs', 'rechecked_at' => 'recheckedAt', 'install_tried_at' => 'installTriedAt',
+        'reissue_tried_at' => 'reissueTriedAt', 'reissue_failures' => 'reissueFailures',
         'created_at' => 'createdAt', 'updated_at' => 'updatedAt', 'checked_at' => 'checkedAt', 'last_error' => 'lastError',
     ];
 

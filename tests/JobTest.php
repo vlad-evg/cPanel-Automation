@@ -15,6 +15,7 @@ use SslPlugin\Gateway\TransportException;
 use SslPlugin\Order\Enroller;
 use SslPlugin\Order\Installer;
 use SslPlugin\Order\Prover;
+use SslPlugin\Order\Reissuer;
 use SslPlugin\Order\Snapshot;
 use SslPlugin\Store\AccountStore;
 use SslPlugin\Store\Record;
@@ -74,7 +75,7 @@ $job = static function (string $dir, FakeUapi $uapi, FakeTransport $transport): 
     $sites  = new AccountDomains($uapi);
 
     return new AccountJob($store, $client, new Enroller($client, $store, $keys), new Prover($client, $store, $sites, new ProofFile($dir), new ProofDns($uapi)),
-        new Installer($client, $store, $keys, $sites, new SiteCertificates($uapi)), $keys);
+        new Installer($client, $store, $keys, $sites, new SiteCertificates($uapi)), $keys, new Reissuer($client, $store, $keys));
 };
 $add = static function (string $dir, string $stage, callable $more = null) use ($token): string {
     static $n = 0;

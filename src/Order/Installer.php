@@ -38,10 +38,18 @@ final class Installer
     ) {
     }
 
-    /** True when the record holds an issued certificate that is not (or not everywhere) installed yet. */
+    /** True when the record holds an issued certificate that is not installed yet: a first one, or a replacement. */
     public static function due(Record $record): bool
     {
-        return $record->stage === Snapshot::STAGE_ISSUED && $record->installed === null && $record->keyId !== '' && !self::running($record);
+        return $record->stage === Snapshot::STAGE_ISSUED && $record->keyId !== '' && !self::running($record)
+            && ($record->operation['name'] ?? '') !== Reissuer::OPERATION
+            && ($record->installed === null || self::replacementWaits($record));
+    }
+
+    /** True when a certificate is installed and the order has moved on to a newer key since. */
+    public static function replacementWaits(Record $record): bool
+    {
+        return $record->installed !== null && $record->keyId !== '' && (string)($record->installed['key_id'] ?? '') !== $record->keyId;
     }
 
     public static function running(Record $record): bool

@@ -22,6 +22,7 @@ use SslPlugin\Order\EnrollRequest;
 use SslPlugin\Order\Enroller;
 use SslPlugin\Order\InstallException;
 use SslPlugin\Order\Installer;
+use SslPlugin\Order\Reissuer;
 use SslPlugin\Order\Prover;
 use SslPlugin\Order\RedeemException;
 use SslPlugin\Order\Redeemer;
@@ -244,6 +245,8 @@ final class CpanelApp
         // a set-up that was interrupted or never confirmed is settled first
         if (($record->operation['name'] ?? '') === Enroller::OPERATION) {
             $record = $this->enroller()->settle($id) ?? $record;
+        } elseif (($record->operation['name'] ?? '') === Reissuer::OPERATION) {
+            $record = (new Reissuer($this->client, $this->store, new KeyService($this->uapi, $this->config->brandName() !== '' ? $this->config->brandName() : 'SSL plugin')))->settle($id) ?? $record;
         }
 
         // what the Gateway says now; if it cannot be reached the page shows what was last known
@@ -266,7 +269,7 @@ final class CpanelApp
 
         // proofs of ownership: placed while the order waits, taken away once it no longer does
         $proving = ['names' => [], 'asked' => false, 'note' => ''];
-        $busy    = ($record->operation['name'] ?? '') === Enroller::OPERATION;
+        $busy    = in_array($record->operation['name'] ?? '', [Enroller::OPERATION, Reissuer::OPERATION], true);
         if ($snapshot !== null && !$busy) {
             if ($snapshot->stage === Snapshot::STAGE_PENDING) {
                 $proving = $this->prover()->prove($id, $snapshot, $ask);
@@ -317,7 +320,7 @@ final class CpanelApp
             'flash'     => $flash,
             'busy'      => $busy,
             'checkable' => $snapshot !== null && $snapshot->stage === Snapshot::STAGE_PENDING && !$busy,
-            'installable' => $record->stage === Snapshot::STAGE_ISSUED && $record->installed === null && !$busy,
+            'installable' => $record->stage === Snapshot::STAGE_ISSUED && ($record->installed === null || Installer::replacementWaits($record)) && !$busy,
             'installing'  => Installer::running($record),
         ]);
     }

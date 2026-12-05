@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace SslPlugin\View;
 
+use SslPlugin\Order\Installer;
 use SslPlugin\Order\Snapshot;
 use SslPlugin\Store\Record;
 
@@ -28,9 +29,11 @@ final class Status
             Snapshot::STAGE_PENDING => $installed
                 ? new self('Replacing', 'info', 'A new certificate is being issued. The current one stays in place until it is ready.')
                 : new self('In progress', 'info', 'The certificate authority is checking the request.'),
-            Snapshot::STAGE_ISSUED  => $installed
+            Snapshot::STAGE_ISSUED  => $installed && Installer::replacementWaits($record)
+                ? new self('Replacing', 'info', 'A new certificate is issued and is being installed. The current one stays in place until then.')
+                : ($installed
                 ? new self('Active', 'success', 'The certificate is installed and protects your website.')
-                : new self('Ready to install', 'warning', 'The certificate is issued but not installed yet.'),
+                : new self('Ready to install', 'warning', 'The certificate is issued but not installed yet.')),
             Snapshot::STAGE_ENDED   => new self('Ended', 'danger', 'This certificate order was cancelled or has ended. Ask your hosting provider for a new token.'),
             default                 => new self('Unknown', 'neutral', 'We could not read the state of this certificate.'),
         };
