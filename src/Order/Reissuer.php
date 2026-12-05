@@ -125,6 +125,7 @@ final class Reissuer
         if ($names === []) {
             throw new ReissueException('The names of this certificate are not known, so it cannot be replaced from here.');
         }
+        $names = self::ordered($names, strtolower((string)($record->installed['names'][0] ?? '')));
         $keyType = in_array($record->keyType, KeyService::TYPES, true) ? $record->keyType : KeyService::DEFAULT_TYPE;
 
         $this->change($recordId, static function (Record $r) use ($trace, $names, $keyType): void {
@@ -180,7 +181,8 @@ final class Reissuer
         $after  = $this->look($token);
         $record = $this->change($recordId, static function (Record $r) use ($key, $after): void {
             self::adopt($r, (string)$key['id'], (string)$key['type']);
-            if ($after !== null) {
+            // right after the request the Gateway may show the order without its names for a moment
+            if ($after !== null && $after->stage !== Snapshot::STAGE_NEW) {
                 Redeemer::apply($r, $after);
             } else {
                 $r->stage        = Snapshot::STAGE_PENDING;
@@ -215,7 +217,9 @@ final class Reissuer
             return $record;
         }
 
-        $placed = $snapshot->reissuePending();
+        // an order that had a certificate and is waiting again can only be waiting for its replacement;
+        // one seller says so in words ("reissue pending"), the other just reports the order as pending
+        $placed = $snapshot->reissuePending() || $snapshot->stage === Snapshot::STAGE_PENDING;
         if (!$placed && $snapshot->stage === Snapshot::STAGE_ISSUED) {
             // a fast authority may have issued already: the certificate then belongs to the new key
             try {
@@ -237,6 +241,31 @@ final class Reissuer
                 self::close($r);
             }
         });
+    }
+
+    /**
+     * The names as the request needs them: the certificate's main name first (the Gateway may list them in another
+     * order), and without the "www." twin a single-name product adds on its own. That twin is not an extra name of
+     * the order, and sending it as one makes the request fail ("count of names exceeded").
+     *
+     * @param string[] $names
+     * @return string[]
+     */
+    public static function ordered(array $names, string $main): array
+    {
+        $names = array_values(array_unique(array_map('strtolower', $names)));
+        if ($main !== '' && in_array($main, $names, true)) {
+            $names = array_merge([$main], array_values(array_diff($names, [$main])));
+        }
+        if (count($names) === 2) {
+            $twin = str_starts_with($names[0], 'www.') ? substr($names[0], 4) : 'www.' . $names[0];
+            if ($names[1] === $twin) {
+                // the shorter one is what was ordered unless the certificate itself says otherwise
+                return [$main === $names[0] || $main === $names[1] ? $main : (strlen($names[0]) < strlen($names[1]) ? $names[0] : $names[1])];
+            }
+        }
+
+        return $names;
     }
 
     /** The method one name is validated with again: the one it has now, a DNS record for a wildcard, else a file. */

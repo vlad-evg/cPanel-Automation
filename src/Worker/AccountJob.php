@@ -145,7 +145,8 @@ final class AccountJob
     private function needsLook(Record $record): bool
     {
         return match ($record->stage) {
-            Snapshot::STAGE_NEW     => false, // the customer has not chosen a website yet
+            // the customer has not chosen a website yet; with a key on record an order was sent, so look
+            Snapshot::STAGE_NEW     => $record->keyId !== '' && time() - $record->checkedAt >= self::RECHECK_EVERY,
             Snapshot::STAGE_PENDING => true,
             Snapshot::STAGE_ISSUED  => Installer::due($record) || Reissuer::due($record) || time() - $record->checkedAt >= self::QUIET_CHECK,
             Snapshot::STAGE_ENDED   => $record->proofs !== null,

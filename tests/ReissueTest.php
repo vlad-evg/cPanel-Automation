@@ -165,6 +165,13 @@ return [
         same('Replacing', Status::of($record)->label);
         same(0, count($uapi->argumentsOf('SSL::install_ssl')), 'nothing was installed or removed');
     },
+    'reissue: main name first, and the automatic www twin of a single-name order is not sent as an extra name' => static function (): void {
+        same(['example.tld'], Reissuer::ordered(['www.example.tld', 'example.tld'], 'example.tld'));
+        same(['www.example.tld'], Reissuer::ordered(['example.tld', 'www.example.tld'], 'www.example.tld'));
+        same(['example.tld'], Reissuer::ordered(['www.example.tld', 'example.tld'], ''), 'unknown main name: the bare domain');
+        same(['example.tld', 'shop.example.tld'], Reissuer::ordered(['shop.example.tld', 'Example.tld'], 'example.tld'));
+        same(['example.tld', 'www.example.tld', 'shop.example.tld'], Reissuer::ordered(['www.example.tld', 'example.tld', 'shop.example.tld'], 'example.tld'), 'a multi-name order keeps every name');
+    },
     'reissue: a refusal is counted, the new key is given up, nothing changes for the website' => static function () use ($home, $add, $read, $cpanel, $reissuer, $issued): void {
         $dir       = $home();
         $id        = $add($dir);
@@ -220,6 +227,13 @@ return [
         $record = $reissuer($dir, new FakeTransport([$issued, $lost, $issued, $files($new)]), $cpanel($dir))->reissue($id);
         check($record->operation === null && $record->keyId === 'key-new', 'placed');
         check(Installer::due($record), 'and ready to be installed');
+    },
+    'reissue: a seller that reports the order as plainly pending again counts as placed' => static function () use ($home, $add, $cpanel, $reissuer, $issued, $order, $lost): void {
+        $dir    = $home();
+        $id     = $add($dir);
+        $record = $reissuer($dir, new FakeTransport([$issued, $lost, $order('pending', '', false)]), $cpanel($dir))->reissue($id);
+        check($record->operation === null && $record->keyId === 'key-new' && $record->stage === Snapshot::STAGE_PENDING, 'the new key takes over');
+        same('Replacing', Status::of($record)->label);
     },
     'reissue: an unconfirmed request that never arrived is closed after a while' => static function () use ($home, $add, $read, $cpanel, $reissuer, $issued, $files, $old): void {
         $dir = $home();
