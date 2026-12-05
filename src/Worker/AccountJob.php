@@ -1,0 +1,176 @@
+<?php
+
+declare(strict_types=1);
+
+namespace SslPlugin\Worker;
+
+use SslPlugin\Cpanel\KeyService;
+use SslPlugin\Cpanel\UapiException;
+use SslPlugin\Gateway\Client;
+use SslPlugin\Gateway\GatewayException;
+use SslPlugin\Gateway\InvalidTokenException;
+use SslPlugin\Gateway\Token;
+use SslPlugin\Order\EnrollException;
+use SslPlugin\Order\Enroller;
+use SslPlugin\Order\InstallException;
+use SslPlugin\Order\Installer;
+use SslPlugin\Order\Prover;
+use SslPlugin\Order\Redeemer;
+use SslPlugin\Order\Snapshot;
+use SslPlugin\Store\AccountStore;
+use SslPlugin\Store\Record;
+use SslPlugin\Store\StoreData;
+use SslPlugin\Store\StoreException;
+
+/**
+ * The unattended run for one account: moves every certificate of the account one step on without anyone
+ * opening a page. Runs as the account (never as root), started by the server's scheduler.
+ *
+ *   order sent but never confirmed -> ask whether it was placed
+ *   waiting for validation         -> keep the proof in place, ask the authority to look
+ *   issued                         -> install; a failed install is tried again later, not every run
+ *   issued or ended                -> take the validation proofs away
+ *   at the end                     -> delete keys of the plugin that nothing uses any more
+ *
+ * One certificate failing never stops the others. Only one run per account at a time.
+ */
+final class AccountJob
+{
+    /** the authority is asked to look at a waiting proof this often (seconds) */
+    public const RECHECK_EVERY = 900;
+    /** a failed install is tried again after this long */
+    public const INSTALL_RETRY = 3600;
+    /** an installed certificate is looked at once in this time, to notice a revoked or ended order */
+    public const QUIET_CHECK = 86400;
+
+    public function __construct(
+        private readonly AccountStore $store,
+        private readonly Client $client,
+        private readonly Enroller $enroller,
+        private readonly Prover $prover,
+        private readonly Installer $installer,
+        private readonly KeyService $keys,
+    ) {
+    }
+
+    /**
+     * @return array{ran:bool,certificates:array<int,array<string,mixed>>} the state after the run, without any secret;
+     *         ran is false when the account has nothing here or another run is still going
+     */
+    public function run(): array
+    {
+        $records = $this->store->read()->all();
+        if ($records === []) {
+            return ['ran' => false, 'certificates' => []];
+        }
+        $lock = @fopen($this->store->directory() . '/job.lock', 'c');
+        if ($lock === false || !flock($lock, LOCK_EX | LOCK_NB)) {
+            return ['ran' => false, 'certificates' => $this->summary()];
+        }
+        try {
+            foreach ($records as $record) {
+                $this->step($record->id);
+            }
+            $this->cleanKeys();
+        } finally {
+            flock($lock, LOCK_UN);
+            fclose($lock);
+        }
+
+        return ['ran' => true, 'certificates' => $this->summary()];
+    }
+
+    private function step(string $id): void
+    {
+        try {
+            $record = $this->store->read()->get($id);
+            if ($record === null) {
+                return;
+            }
+            if (($record->operation['name'] ?? '') === Enroller::OPERATION) {
+                $record = $this->enroller->settle($id) ?? $record;
+                if (($record->operation['name'] ?? '') === Enroller::OPERATION) {
+                    return; // still unknown whether the order was placed
+                }
+            }
+            if (!$this->needsLook($record)) {
+                return;
+            }
+
+            $snapshot = Snapshot::fromGateway($this->client->details(Token::parse($record->token)));
+            $record   = $this->store->update(static function (StoreData $data) use ($id, $snapshot): ?Record {
+                $current = $data->get($id);
+                if ($current !== null) {
+                    Redeemer::apply($current, $snapshot);
+                    $data->put($current);
+                }
+
+                return $current;
+            });
+            if ($record === null) {
+                return;
+            }
+
+            if ($snapshot->stage === Snapshot::STAGE_PENDING) {
+                $this->prover->prove($id, $snapshot, time() - $record->recheckedAt >= self::RECHECK_EVERY);
+            } elseif ($record->proofs !== null && in_array($snapshot->stage, [Snapshot::STAGE_ISSUED, Snapshot::STAGE_ENDED], true)) {
+                $this->prover->cleanup($id);
+            }
+
+            if (Installer::due($record) && ($record->lastError === '' || time() - $record->installTriedAt >= self::INSTALL_RETRY)) {
+                $this->installer->install($id);
+            }
+        } catch (InstallException | EnrollException $e) {
+            // already written to the record in customer wording
+        } catch (GatewayException | InvalidTokenException | UapiException | StoreException | \UnexpectedValueException $e) {
+            // a Gateway or cPanel hiccup: the next run tries again; nothing is recorded against the certificate
+        }
+    }
+
+    private function needsLook(Record $record): bool
+    {
+        return match ($record->stage) {
+            Snapshot::STAGE_NEW     => false, // the customer has not chosen a website yet
+            Snapshot::STAGE_PENDING => true,
+            Snapshot::STAGE_ISSUED  => $record->installed === null || time() - $record->checkedAt >= self::QUIET_CHECK,
+            Snapshot::STAGE_ENDED   => $record->proofs !== null,
+            default                 => time() - $record->checkedAt >= self::RECHECK_EVERY,
+        };
+    }
+
+    private function cleanKeys(): void
+    {
+        try {
+            $keys = $this->keys;
+            $this->store->update(static function (StoreData $data) use ($keys): void {
+                if ($data->ownKeyIds() === [] && $data->ownCsrIds() === []) {
+                    return;
+                }
+                $removed = $keys->cleanup($data->ownKeyIds(), $data->ownCsrIds(), $data->keysInUse(), $data->csrsInUse());
+                $data->forget($removed['keys'], $removed['csrs']);
+            });
+        } catch (UapiException | StoreException $e) {
+            // unused keys harm nothing; the next run tries again
+        }
+    }
+
+    /** @return array<int,array<string,mixed>> */
+    private function summary(): array
+    {
+        $rows = [];
+        foreach ($this->store->read()->all() as $record) {
+            $rows[] = [
+                'name'       => (string)($record->names[0] ?? ''),
+                'names'      => count($record->names),
+                'stage'      => $record->stage,
+                'installed'  => $record->installed !== null,
+                'not_after'  => (int)($record->installed['not_after'] ?? 0),
+                'sites'      => array_values(array_map('strval', (array)($record->installed['sites'] ?? []))),
+                'problem'    => $record->lastError,
+                'checked_at' => $record->checkedAt,
+            ];
+        }
+
+        return $rows;
+    }
+}

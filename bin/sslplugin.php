@@ -17,12 +17,18 @@ ini_set('serialize_precision', '-1'); // amounts print as 41.73, not 41.72999999
  *   sslplugin.php store:remove ID               take a certificate off the list (its keys go with the next key:cleanup)
  *   sslplugin.php key:new ID NAMES CC STATE CITY ORG [TYPE]   new key + CSR in cPanel for a certificate
  *   sslplugin.php key:cleanup                   remove the plugin's own keys and requests nothing needs
+ *   sslplugin.php job:run                       the unattended run for this account (started by the server's scheduler)
  *
  * SSLPLUGIN_ENV=sandbox switches TheSSLStore tokens to the sandbox Gateway.
  */
 
+use SslPlugin\Config;
+use SslPlugin\Cpanel\AccountDomains;
 use SslPlugin\Cpanel\CsrSubject;
 use SslPlugin\Cpanel\KeyService;
+use SslPlugin\Cpanel\ProofDns;
+use SslPlugin\Cpanel\ProofFile;
+use SslPlugin\Cpanel\SiteCertificates;
 use SslPlugin\Cpanel\UapiCli;
 use SslPlugin\Cpanel\UapiException;
 use SslPlugin\Gateway\Client;
@@ -31,6 +37,9 @@ use SslPlugin\Gateway\Environment;
 use SslPlugin\Gateway\GatewayException;
 use SslPlugin\Gateway\InvalidTokenException;
 use SslPlugin\Gateway\Token;
+use SslPlugin\Order\Enroller;
+use SslPlugin\Order\Installer;
+use SslPlugin\Order\Prover;
 use SslPlugin\Order\RedeemException;
 use SslPlugin\Order\Redeemer;
 use SslPlugin\Store\AccountStore;
@@ -39,6 +48,7 @@ use SslPlugin\Store\StoreData;
 use SslPlugin\Store\StoreException;
 use SslPlugin\Support\Redactor;
 use SslPlugin\Version;
+use SslPlugin\Worker\AccountJob;
 
 if (PHP_SAPI !== 'cli') {
     exit(1);
@@ -130,8 +140,31 @@ try {
             echo json_encode($removed), "\n";
             exit(0);
 
+        case 'job:run':
+            if (posix_geteuid() === 0) {
+                fwrite(STDERR, "The account job never runs as root.\n");
+                exit(2);
+            }
+            // sandbox or production comes from the server's settings, as on the pages
+            $mode   = getenv('SSLPLUGIN_ENV') === 'sandbox' ? new Environment(Environment::SANDBOX) : Config::load()->environment();
+            $client = new Client(new CurlTransport(), $mode);
+            $uapi   = new UapiCli();
+            $files  = $store();
+            $keys   = new KeyService($uapi, Config::load()->brandName() !== '' ? Config::load()->brandName() : 'SSL plugin');
+            $sites  = new AccountDomains($uapi);
+            $job    = new AccountJob(
+                $files,
+                $client,
+                new Enroller($client, $files, $keys),
+                new Prover($client, $files, $sites, new ProofFile(dirname($files->directory())), new ProofDns($uapi)),
+                new Installer($client, $files, $keys, $sites, new SiteCertificates($uapi)),
+                $keys,
+            );
+            echo json_encode($job->run(), JSON_UNESCAPED_SLASHES), "\n";
+            exit(0);
+
         default:
-            fwrite(STDERR, "Commands: version, token:info, gateway:details, token:redeem (token on standard input), store:list, store:remove, key:new, key:cleanup\n");
+            fwrite(STDERR, "Commands: version, token:info, gateway:details, token:redeem (token on standard input), store:list, store:remove, key:new, key:cleanup, job:run\n");
             exit($command === 'help' ? 0 : 2);
     }
 } catch (InvalidTokenException $e) {

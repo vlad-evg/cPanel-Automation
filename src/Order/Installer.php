@@ -67,6 +67,7 @@ final class Installer
                 throw new InstallException('The private key of this certificate is not known to the plugin, so it cannot be installed from here.');
             }
             $r->begin(self::OPERATION, $trace);
+            $r->installTriedAt = time();
         });
 
         try {

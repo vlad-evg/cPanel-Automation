@@ -56,6 +56,8 @@ final class Record
     public ?array $proofs = null;
     /** when the certificate authority was last asked to check the proofs */
     public int $recheckedAt = 0;
+    /** when an install was last tried, so a failing one is not repeated on every run */
+    public int $installTriedAt = 0;
 
     public int $createdAt = 0;
     public int $updatedAt = 0;
@@ -71,7 +73,7 @@ final class Record
         'product_id' => 'productId', 'order_ref' => 'orderRef', 'stage' => 'stage', 'vendor_status' => 'vendorStatus',
         'names' => 'names', 'key_id' => 'keyId', 'key_type' => 'keyType', 'csr_id' => 'csrId',
         'own_key_ids' => 'ownKeyIds', 'own_csr_ids' => 'ownCsrIds', 'operation' => 'operation', 'installed' => 'installed',
-        'proofs' => 'proofs', 'rechecked_at' => 'recheckedAt',
+        'proofs' => 'proofs', 'rechecked_at' => 'recheckedAt', 'install_tried_at' => 'installTriedAt',
         'created_at' => 'createdAt', 'updated_at' => 'updatedAt', 'checked_at' => 'checkedAt', 'last_error' => 'lastError',
     ];
 

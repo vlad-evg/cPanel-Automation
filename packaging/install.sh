@@ -39,6 +39,14 @@ done
 # server-wide settings written by the WHM pages; readable by every account, never holds secrets
 mkdir -p /var/cpanel/$ID && chmod 755 /var/cpanel/$ID
 
+# the scheduler: runs each account's job with that account's rights and keeps the server-wide overview
+echo "Scheduler -> /etc/cron.d/$ID"
+{
+    echo "# $ID: certificate jobs of the cPanel accounts"
+    echo "*/10 * * * * root /usr/local/cpanel/3rdparty/bin/php $CORE/bin/scheduler.php >/dev/null 2>&1"
+} > /etc/cron.d/$ID
+chmod 644 /etc/cron.d/$ID
+
 echo "WHM pages -> $WHMDIR"
 mkdir -p "$WHMDIR" && cp "$SRC"/pages/whm/* "$WHMDIR/"
 chown -R root:root "$WHMDIR" && chmod -R u=rwX,go=rX "$WHMDIR"
