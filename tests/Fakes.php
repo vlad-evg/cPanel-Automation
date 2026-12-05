@@ -39,6 +39,7 @@ final class FakeTransport implements HttpTransport
 }
 
 /** Answers UAPI calls from a prepared table and records what was asked */
+#[AllowDynamicProperties]
 final class FakeUapi implements Uapi
 {
     /** @var array<int,array{0:string,1:array}> */

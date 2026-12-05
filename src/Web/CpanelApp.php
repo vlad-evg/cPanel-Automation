@@ -9,6 +9,7 @@ use SslPlugin\Cpanel\AccountDomains;
 use SslPlugin\Cpanel\KeyService;
 use SslPlugin\Cpanel\ProofDns;
 use SslPlugin\Cpanel\ProofFile;
+use SslPlugin\Cpanel\SiteCertificates;
 use SslPlugin\Cpanel\Uapi;
 use SslPlugin\Cpanel\UapiException;
 use SslPlugin\Gateway\Client;
@@ -19,6 +20,8 @@ use SslPlugin\Order\EnrollException;
 use SslPlugin\Order\EnrollInputException;
 use SslPlugin\Order\EnrollRequest;
 use SslPlugin\Order\Enroller;
+use SslPlugin\Order\InstallException;
+use SslPlugin\Order\Installer;
 use SslPlugin\Order\Prover;
 use SslPlugin\Order\RedeemException;
 use SslPlugin\Order\Redeemer;
@@ -201,6 +204,11 @@ final class CpanelApp
         return new Enroller($this->client, $this->store, new KeyService($this->uapi, $this->config->brandName() !== '' ? $this->config->brandName() : 'SSL plugin'));
     }
 
+    private function installer(): Installer
+    {
+        return new Installer($this->client, $this->store, new KeyService($this->uapi), new AccountDomains($this->uapi), new SiteCertificates($this->uapi));
+    }
+
     private function prover(): Prover
     {
         return new Prover($this->client, $this->store, new AccountDomains($this->uapi), new ProofFile(dirname($this->store->directory())), new ProofDns($this->uapi), $this->fetch);
@@ -217,9 +225,12 @@ final class CpanelApp
             return $this->list(['title' => 'That certificate is not on your list', 'text' => 'It may have been removed.', 'tone' => 'warning']);
         }
 
-        $ask = false;
+        $ask     = false;
+        $install = false;
         if (strtoupper($method) === 'POST' && ($post['do'] ?? '') === 'check' && $this->guard->accepts('check:' . $id, $method, $post)) {
             $ask = true;
+        } elseif (strtoupper($method) === 'POST' && ($post['do'] ?? '') === 'install' && $this->guard->accepts('install:' . $id, $method, $post)) {
+            $install = true;
         } elseif (strtoupper($method) === 'POST') {
             if (($post['do'] ?? '') === 'remove' && $record->installed === null && $record->stage === Snapshot::STAGE_NEW && $record->operation === null && $this->guard->accepts('remove:' . $id, $method, $post)) {
                 $this->store->update(static fn (StoreData $data) => $data->remove($id));
@@ -269,6 +280,21 @@ final class CpanelApp
                 : ['title' => 'Nothing new to check yet', 'text' => $proving['note'] !== '' ? $proving['note'] : 'There is no proof waiting for a check.', 'tone' => 'info'];
         }
 
+        // an issued certificate is installed as soon as the page sees it; after a failure only when asked again
+        $record = $this->store->read()->get($id) ?? $record;
+        if ($snapshot !== null && !$busy && Installer::due($record) && ($install || $record->lastError === '')) {
+            try {
+                $done   = $this->installer()->install($id);
+                $record = $done['record'];
+                $flash  = $record->lastError === ''
+                    ? ['title' => 'Certificate installed', 'text' => 'Your website now uses it: ' . implode(', ', array_keys($done['sites'])) . '.', 'tone' => 'success']
+                    : ['title' => 'Certificate installed, with a problem', 'text' => $record->lastError, 'tone' => 'warning'];
+            } catch (InstallException $e) {
+                $record = $this->store->read()->get($id) ?? $record;
+                $flash  = ['title' => 'The certificate could not be installed', 'text' => $e->getMessage(), 'tone' => 'danger', 'code' => $e->reference];
+            }
+        }
+
         $proofs = array_column($proving['names'], null, 'name');
         $names  = [];
         foreach ($record->names as $name) {
@@ -291,6 +317,8 @@ final class CpanelApp
             'flash'     => $flash,
             'busy'      => $busy,
             'checkable' => $snapshot !== null && $snapshot->stage === Snapshot::STAGE_PENDING && !$busy,
+            'installable' => $record->stage === Snapshot::STAGE_ISSUED && $record->installed === null && !$busy,
+            'installing'  => Installer::running($record),
         ]);
     }
 }

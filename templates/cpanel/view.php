@@ -10,6 +10,8 @@
  * @var string $stage
  * @var array<int,array<string,mixed>> $names  name, proven, method, state (placed|manual|email|waiting|''), note, and file{name,content,url} or dns{host,type,value} or email
  * @var bool $checkable  the order waits for validation, so "Check again" makes sense
+ * @var bool $installable  issued and not installed yet: show "Install now"
+ * @var bool $installing  an install is running right now
  * @var array<string,mixed>|null $installed
  * @var string $orderRef
  * @var string $added
@@ -48,6 +50,22 @@ $tones = ['success' => 'success', 'warning' => 'warning', 'danger' => 'danger', 
             <p class="sp-small sp-muted">It takes about a minute. We create the key, place the order and prove ownership for you.</p>
         </div>
         <a class="sp-btn sp-btn--primary" href="<?= $e($self . '?page=configure&id=' . rawurlencode($id)) ?>">Choose what to protect</a>
+    </div>
+</div>
+<?php elseif ($installing ?? false): ?>
+<?= $this->part('notice', ['tone' => 'info', 'title' => 'The certificate is being installed', 'text' => 'Reload this page in a minute.']) ?>
+<?php elseif ($installable ?? false): ?>
+<div class="sp-card">
+    <div class="sp-card__body sp-row sp-row--between">
+        <div>
+            <p><strong>The certificate is issued and ready.</strong></p>
+            <p class="sp-small sp-muted">Installing puts it on your website. If anything goes wrong, the certificate that is there now is put back.</p>
+        </div>
+        <form method="post" action="<?= $e($self . '?page=view&id=' . rawurlencode($id)) ?>">
+            <input type="hidden" name="<?= $e($guard::FIELD) ?>" value="<?= $e($guard->token('install:' . $id)) ?>">
+            <input type="hidden" name="do" value="install">
+            <button class="sp-btn sp-btn--primary" type="submit">Install now</button>
+        </form>
     </div>
 </div>
 <?php endif; ?>
@@ -142,6 +160,10 @@ $tones = ['success' => 'success', 'warning' => 'warning', 'danger' => 'danger', 
                 <dd><?= $e(View::date($installed['not_before'] ?? null)) ?></dd>
                 <dt>Expires</dt>
                 <dd><?= $e(View::date($installed['not_after'] ?? null)) ?></dd>
+<?php if (is_array($installed['sites'] ?? null) && $installed['sites'] !== []): ?>
+                <dt>Installed on</dt>
+                <dd><?= $e(implode(', ', array_map('strval', $installed['sites']))) ?></dd>
+<?php endif; ?>
 <?php endif; ?>
                 <dt>Added</dt>
                 <dd><?= $e($added) ?></dd>
