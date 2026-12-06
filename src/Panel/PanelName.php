@@ -11,6 +11,7 @@ namespace SslPlugin\Panel;
 final class PanelName
 {
     private static string $name = 'cPanel';
+    private static string $keyPlace = 'under SSL/TLS → Private Keys';
 
     public static function set(string $name): void
     {
@@ -20,6 +21,17 @@ final class PanelName
     public static function get(): string
     {
         return self::$name;
+    }
+
+    /** Where a customer finds private keys in the panel, e.g. "under SSL/TLS → Private Keys". */
+    public static function keyPlace(): string
+    {
+        return self::$keyPlace;
+    }
+
+    public static function setKeyPlace(string $place): void
+    {
+        self::$keyPlace = $place;
     }
 
     /** For reference codes shown next to an error, e.g. "CPANEL · <trace>". */

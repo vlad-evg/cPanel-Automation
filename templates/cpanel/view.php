@@ -254,7 +254,7 @@ $button = function (string $do, string $label, string $class = '') use ($e, $gua
         <p>A newer certificate exists for this order, made with a private key this server does not have, for example in your provider&rsquo;s client area or on another server. Nothing was changed on your website<?= $installed !== null ? ': it keeps the certificate it has' : '' ?>.</p>
         <ul class="sp-bullets">
             <li><strong>Take over here</strong> requests a new certificate with a key of this server. The one made elsewhere may stop working some time later.</li>
-            <li><strong>I uploaded the key</strong>: add the private key in cPanel under SSL/TLS &rarr; Private Keys, then let us look again.</li>
+            <li><strong>I uploaded the key</strong>: add the private key in <?= \SslPlugin\View\View::e(\SslPlugin\Panel\PanelName::get()) ?> <?= \SslPlugin\View\View::e(\SslPlugin\Panel\PanelName::keyPlace()) ?>, then let us look again.</li>
             <li><strong>Leave it to the other system</strong>: this server stops replacing the certificate and only installs a new version once its key is here.</li>
         </ul>
         <div class="sp-row">
@@ -270,7 +270,7 @@ $button = function (string $do, string $label, string $class = '') use ($e, $gua
 <div class="sp-card" style="margin-top:16px">
     <div class="sp-card__head"><h2 class="sp-subtitle">Replaced by another system</h2></div>
     <div class="sp-card__body sp-stack">
-        <p class="sp-small sp-muted">This server does not replace this certificate. We look once a day for a new version and install it when its private key is in cPanel (SSL/TLS &rarr; Private Keys).</p>
+        <p class="sp-small sp-muted">This server does not replace this certificate. We look once a day for a new version and install it when its private key is in <?= \SslPlugin\View\View::e(\SslPlugin\Panel\PanelName::get()) ?> (SSL/TLS &rarr; Private Keys).</p>
         <div class="sp-row">
 <?php if ($foreign ?? false): ?>
             <?= $button('install', 'I uploaded the key, look again') ?>

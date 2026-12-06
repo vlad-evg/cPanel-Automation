@@ -42,7 +42,7 @@ $action   = $self . '?page=configure&id=' . rawurlencode($id);
 <?php endif; ?>
 
 <?php if ($domains === []): ?>
-<?= $this->part('notice', ['tone' => 'warning', 'title' => 'This account has no domains yet', 'text' => 'Add a domain in cPanel first, then come back to this page.']) ?>
+<?= $this->part('notice', ['tone' => 'warning', 'title' => 'This account has no domains yet', 'text' => 'Add a domain in ' . \SslPlugin\Panel\PanelName::get() . ' first, then come back to this page.']) ?>
 <?php else: ?>
 <form method="post" action="<?= $e($action) ?>" class="sp-stack sp-narrow" autocomplete="on">
     <input type="hidden" name="<?= $e($guard::FIELD) ?>" value="<?= $e($guard->token('configure:' . $id)) ?>">
@@ -164,7 +164,7 @@ $action   = $self . '?page=configure&id=' . rawurlencode($id);
 <?php endforeach; ?>
                 </select>
                 <?= $problem('key_type') ?>
-                <p class="sp-help">A new private key is created for this certificate and kept in cPanel.</p>
+                <p class="sp-help">A new private key is created for this certificate and kept in <?= \SslPlugin\View\View::e(\SslPlugin\Panel\PanelName::get()) ?>.</p>
             </div>
         </div>
     </details>
