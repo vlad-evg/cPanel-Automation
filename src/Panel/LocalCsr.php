@@ -2,14 +2,14 @@
 
 declare(strict_types=1);
 
-namespace SslPlugin\Cpanel;
+namespace SslPlugin\Panel;
 
 /**
- * Builds a certificate request for a key cPanel already holds, with the domain name as its only field.
+ * Builds a certificate request for a key the panel already holds, with the domain name as its only field.
  *
- * Used for domain-validated certificates: cPanel's own generator insists on country, state, city and
+ * Used for domain-validated certificates: cPanel's own generator, for one, insists on country, state, city and
  * organisation, which a customer protecting a website should not be asked for and which the certificate
- * authority ignores anyway. Organisation-validated orders use KeyService::newCsr with real details instead.
+ * authority ignores anyway. Organisation-validated orders need a request with real details instead.
  *
  * The extra names of an order are not put into the request: the Gateway takes them from the order itself.
  */
@@ -21,18 +21,18 @@ final class LocalCsr
      */
     public static function build(string $keyPem, string $commonName): string
     {
-        $commonName = KeyService::cleanNames([$commonName])[0];
+        $commonName = Names::clean([$commonName])[0];
         if (strlen($commonName) > 64) {
             throw new \InvalidArgumentException('The main domain name is too long for a certificate (64 characters at most).');
         }
         $key = @openssl_pkey_get_private($keyPem);
         if ($key === false) {
-            throw new UapiException('LocalCsr', [], 'The private key could not be read.');
+            throw new PanelException('The private key could not be read.');
         }
         $csr = @openssl_csr_new(['commonName' => $commonName], $key, ['digest_alg' => 'sha256', 'config' => __DIR__ . '/csr.cnf']);
         $pem = '';
         if ($csr === false || $csr === true || !openssl_csr_export($csr, $pem)) {
-            throw new UapiException('LocalCsr', [], 'The certificate request could not be created.');
+            throw new PanelException('The certificate request could not be created.');
         }
         while (openssl_error_string() !== false) {
             // drain OpenSSL's message queue so later calls do not report these

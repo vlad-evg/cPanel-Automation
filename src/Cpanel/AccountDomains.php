@@ -8,7 +8,7 @@ namespace SslPlugin\Cpanel;
  * The websites of the account, as cPanel knows them: name, kind and the folder the site is served from.
  * A certificate can only be requested for names that belong here.
  */
-final class AccountDomains
+final class AccountDomains implements \SslPlugin\Panel\Domains
 {
     /** @var array<int,array{name:string,type:string,root:string}>|null */
     private ?array $cache = null;

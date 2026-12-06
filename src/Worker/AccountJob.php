@@ -4,8 +4,9 @@ declare(strict_types=1);
 
 namespace SslPlugin\Worker;
 
-use SslPlugin\Cpanel\KeyService;
-use SslPlugin\Cpanel\UapiException;
+use SslPlugin\Panel\Keys;
+use SslPlugin\Panel\PanelException;
+use SslPlugin\Panel\PanelName;
 use SslPlugin\Gateway\Client;
 use SslPlugin\Gateway\GatewayException;
 use SslPlugin\Gateway\InvalidTokenException;
@@ -55,7 +56,7 @@ final class AccountJob
         private readonly Enroller $enroller,
         private readonly Prover $prover,
         private readonly Installer $installer,
-        private readonly KeyService $keys,
+        private readonly Keys $keys,
         private readonly Reissuer $reissuer,
         private readonly ?\SslPlugin\Alert\Alerts $alerts = null,
     ) {
@@ -76,7 +77,7 @@ final class AccountJob
             // moved or restored from another server: nothing is touched until the account owner confirms
             $this->tell();
 
-            return ['ran' => false, 'certificates' => $this->summary('Moved from another server: waiting for the account owner to confirm it in cPanel.')];
+            return ['ran' => false, 'certificates' => $this->summary('Moved from another server: waiting for the account owner to confirm it in ' . PanelName::get() . '.')];
         }
         $lock = @fopen($this->store->directory() . '/job.lock', 'c');
         if ($lock === false || !flock($lock, LOCK_EX | LOCK_NB)) {
@@ -165,7 +166,7 @@ final class AccountJob
             }
         } catch (InstallException | EnrollException | ReissueException $e) {
             // already written to the record in customer wording
-        } catch (GatewayException | InvalidTokenException | UapiException | StoreException | \UnexpectedValueException $e) {
+        } catch (GatewayException | InvalidTokenException | PanelException | StoreException | \UnexpectedValueException $e) {
             // a Gateway or cPanel hiccup: the next run tries again; nothing is recorded against the certificate
         }
     }
@@ -203,7 +204,7 @@ final class AccountJob
                 $removed = $keys->cleanup($data->ownKeyIds(), $data->ownCsrIds(), $data->keysInUse(), $data->csrsInUse());
                 $data->forget($removed['keys'], $removed['csrs']);
             });
-        } catch (UapiException | StoreException $e) {
+        } catch (PanelException | StoreException $e) {
             // unused keys harm nothing; the next run tries again
         }
     }

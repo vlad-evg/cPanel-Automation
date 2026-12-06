@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace SslPlugin\Order;
 
-use SslPlugin\Cpanel\KeyService;
-use SslPlugin\Cpanel\LocalCsr;
-use SslPlugin\Cpanel\UapiException;
 use SslPlugin\Gateway\Client;
 use SslPlugin\Gateway\GatewayException;
 use SslPlugin\Gateway\Token;
+use SslPlugin\Panel\Keys;
+use SslPlugin\Panel\KeyTypes;
+use SslPlugin\Panel\LocalCsr;
+use SslPlugin\Panel\PanelException;
+use SslPlugin\Panel\PanelName;
 use SslPlugin\Store\AccountStore;
 use SslPlugin\Store\Record;
 use SslPlugin\Store\StoreData;
@@ -36,7 +38,7 @@ final class Reissuer
     /** waiting time after the 1st, 2nd, 3rd... failed attempt in a row (seconds); the last one repeats */
     public const BACKOFF = [3600, 4 * 3600, 12 * 3600, 86400];
 
-    public function __construct(private readonly Client $client, private readonly AccountStore $store, private readonly KeyService $keys)
+    public function __construct(private readonly Client $client, private readonly AccountStore $store, private readonly Keys $keys)
     {
     }
 
@@ -147,7 +149,7 @@ final class Reissuer
             throw new ReissueException('The names of this certificate are not known, so it cannot be replaced from here.');
         }
         $names = self::ordered($names, strtolower((string)($record->installed['names'][0] ?? '')));
-        $keyType = in_array($record->keyType, KeyService::TYPES, true) ? $record->keyType : KeyService::DEFAULT_TYPE;
+        $keyType = in_array($record->keyType, KeyTypes::ALL, true) ? $record->keyType : KeyTypes::DEFAULT;
 
         $this->change($recordId, static function (Record $r) use ($trace, $names, $keyType): void {
             if ($r->operation !== null && time() - (int)($r->operation['started_at'] ?? 0) < self::RUNNING_FOR) {
@@ -165,8 +167,8 @@ final class Reissuer
                 $r->operation['data']['key_id'] = $key['id'];
             });
             $csr = LocalCsr::build($this->keys->keyText($key['id']), $names[0]);
-        } catch (UapiException | \InvalidArgumentException $e) {
-            throw $this->fail($recordId, new ReissueException('cPanel could not create the private key for the new certificate. ' . $e->getMessage(), 'CPANEL · ' . $trace));
+        } catch (PanelException | \InvalidArgumentException $e) {
+            throw $this->fail($recordId, new ReissueException(PanelName::get() . ' could not create the private key for the new certificate. ' . $e->getMessage(), PanelName::tag() . ' · ' . $trace));
         }
 
         // 2. the request. The names: what is on the certificate now and the full list afterwards (the same here).
@@ -248,7 +250,7 @@ final class Reissuer
                 $placed = true;
             } catch (InstallException $e) {
                 // issued for another key: it is still the old certificate
-            } catch (GatewayException | UapiException $e) {
+            } catch (GatewayException | PanelException $e) {
                 return $record; // cannot tell now
             }
         }

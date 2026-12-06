@@ -36,7 +36,7 @@ $key = openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_EC, 'curve_name' 
 openssl_pkey_export($key, $keyPem);
 $conf = tempnam(sys_get_temp_dir(), 'spj');
 file_put_contents($conf, "[req]\ndistinguished_name=dn\n[dn]\n[leaf]\nsubjectAltName=DNS:example.tld\n");
-openssl_x509_export(openssl_csr_sign(openssl_csr_new(['commonName' => 'example.tld'], $key, ['config' => $conf]), null, $key, 30, ['config' => $conf, 'x509_extensions' => 'leaf'], 77), $cert);
+openssl_x509_export(openssl_csr_sign(openssl_csr_new(['commonName' => 'example.tld'], $key, ['config' => $conf, 'digest_alg' => 'sha256']), null, $key, 30, ['config' => $conf, 'x509_extensions' => 'leaf', 'digest_alg' => 'sha256'], 77), $cert);
 $cert = trim($cert);
 
 $cpanel = static function (string $dir, array $more = []) use ($keyPem): FakeUapi {

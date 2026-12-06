@@ -11,10 +11,10 @@ namespace SslPlugin\Cpanel;
  * installed or exported; this class otherwise passes IDs around. Cleanup removes only keys the plugin
  * created and nothing still needs.
  */
-final class KeyService
+final class KeyService implements \SslPlugin\Panel\Keys
 {
-    public const TYPES = ['rsa-2048', 'rsa-4096', 'ecdsa-prime256v1', 'ecdsa-secp384r1'];
-    public const DEFAULT_TYPE = 'rsa-2048';
+    public const TYPES = \SslPlugin\Panel\KeyTypes::ALL;
+    public const DEFAULT_TYPE = \SslPlugin\Panel\KeyTypes::DEFAULT;
 
     public function __construct(private readonly Uapi $uapi, private readonly string $label = 'SSL plugin')
     {
@@ -184,23 +184,7 @@ final class KeyService
      */
     public static function cleanNames(array $names): array
     {
-        $clean = [];
-        foreach ($names as $name) {
-            $name = strtolower(trim((string)$name));
-            if ($name === '') {
-                continue;
-            }
-            $host = str_starts_with($name, '*.') ? substr($name, 2) : $name;
-            if (strlen($name) > 253 || !preg_match('/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9][a-z0-9-]{0,61}[a-z0-9]$/', $host)) {
-                throw new \InvalidArgumentException('This is not a valid domain name: ' . $name);
-            }
-            $clean[$name] = $name;
-        }
-        if ($clean === []) {
-            throw new \InvalidArgumentException('Please enter at least one domain name.');
-        }
-
-        return array_values($clean);
+        return \SslPlugin\Panel\Names::clean($names);
     }
 
     /** @return array<string,true> */

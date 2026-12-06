@@ -77,7 +77,7 @@ final class CertBundle
             }
         }
         if ($leaf === null) {
-            throw new InstallException('The certificate was issued for another private key than the one kept in cPanel, so it cannot be installed here.', self::OTHER_KEY);
+            throw new InstallException('The certificate was issued for another private key than the one kept in ' . \SslPlugin\Panel\PanelName::get() . ', so it cannot be installed here.', self::OTHER_KEY);
         }
 
         // the chain, walking from the certificate to its issuer and on; anything left over goes last

@@ -4,12 +4,13 @@ declare(strict_types=1);
 
 namespace SslPlugin\Order;
 
-use SslPlugin\Cpanel\KeyService;
-use SslPlugin\Cpanel\LocalCsr;
-use SslPlugin\Cpanel\UapiException;
 use SslPlugin\Gateway\Client;
 use SslPlugin\Gateway\GatewayException;
 use SslPlugin\Gateway\Token;
+use SslPlugin\Panel\Keys;
+use SslPlugin\Panel\LocalCsr;
+use SslPlugin\Panel\PanelException;
+use SslPlugin\Panel\PanelName;
 use SslPlugin\Store\AccountStore;
 use SslPlugin\Store\Record;
 use SslPlugin\Store\StoreData;
@@ -26,7 +27,7 @@ final class Enroller
 {
     public const OPERATION = 'enroll';
 
-    public function __construct(private readonly Client $client, private readonly AccountStore $store, private readonly KeyService $keys)
+    public function __construct(private readonly Client $client, private readonly AccountStore $store, private readonly Keys $keys)
     {
     }
 
@@ -56,9 +57,9 @@ final class Enroller
                 $r->operation['data']['key_id'] = $key['id'];
             });
             $csr = LocalCsr::build($this->keys->keyText($key['id']), $request->commonName);
-        } catch (UapiException $e) {
+        } catch (PanelException $e) {
             $this->change($recordId, static fn (Record $r) => $r->finish());
-            throw new EnrollException('cPanel could not create the private key for this certificate. ' . $e->getMessage(), $trace);
+            throw new EnrollException(PanelName::get() . ' could not create the private key for this certificate. ' . $e->getMessage(), $trace);
         }
 
         // 2. the order

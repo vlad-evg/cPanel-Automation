@@ -4,8 +4,9 @@ declare(strict_types=1);
 
 namespace SslPlugin\Order;
 
-use SslPlugin\Cpanel\AccountDomains;
-use SslPlugin\Cpanel\KeyService;
+use SslPlugin\Panel\Domains;
+use SslPlugin\Panel\KeyTypes;
+use SslPlugin\Panel\Names;
 
 /**
  * What the customer chose on the configure step, checked and ready to send.
@@ -35,7 +36,7 @@ final class EnrollRequest
      * @param array<string,mixed> $form the posted fields
      * @throws EnrollInputException with a message per wrong field
      */
-    public static function fromForm(array $form, AccountDomains $domains): self
+    public static function fromForm(array $form, Domains $domains): self
     {
         $text   = static fn (string $key): string => is_string($form[$key] ?? null) ? trim($form[$key]) : '';
         $errors = [];
@@ -65,13 +66,13 @@ final class EnrollRequest
             $extra[] = $name;
         }
         try {
-            $extra = $extra === [] ? [] : array_values(array_diff(KeyService::cleanNames($extra), [$common]));
+            $extra = $extra === [] ? [] : array_values(array_diff(Names::clean($extra), [$common]));
         } catch (\InvalidArgumentException $e) {
             $errors['more'] = $e->getMessage();
         }
 
-        $keyType = $text('key_type') !== '' ? $text('key_type') : KeyService::DEFAULT_TYPE;
-        if (!in_array($keyType, KeyService::TYPES, true)) {
+        $keyType = $text('key_type') !== '' ? $text('key_type') : KeyTypes::DEFAULT;
+        if (!in_array($keyType, KeyTypes::ALL, true)) {
             $errors['key_type'] = 'Please choose a key type from the list.';
         }
 

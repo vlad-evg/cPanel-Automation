@@ -234,7 +234,7 @@ final class Alerts
                 $lines[] = wordwrap($line, 76, "\n", false);
             }
         }
-        $lines[] = wordwrap('To see the details, log in to cPanel and open "SSL Certificates".' . ($this->config->supportUrl() !== '' ? ' Need help? ' . $this->config->supportUrl() : ''), 76, "\n", false);
+        $lines[] = wordwrap('To see the details, log in to ' . \SslPlugin\Panel\PanelName::get() . ' and open "SSL Certificates".' . ($this->config->supportUrl() !== '' ? ' Need help? ' . $this->config->supportUrl() : ''), 76, "\n", false);
         $brand   = $this->config->brandName();
         $lines[] = wordwrap('This message was sent automatically' . ($brand !== '' ? ' by ' . $brand : '') . ' because a certificate of your hosting account needs your attention.', 76, "\n", false);
 

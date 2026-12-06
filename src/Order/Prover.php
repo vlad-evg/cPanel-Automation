@@ -4,13 +4,14 @@ declare(strict_types=1);
 
 namespace SslPlugin\Order;
 
-use SslPlugin\Cpanel\AccountDomains;
-use SslPlugin\Cpanel\ProofDns;
-use SslPlugin\Cpanel\ProofException;
-use SslPlugin\Cpanel\ProofFile;
 use SslPlugin\Gateway\Client;
 use SslPlugin\Gateway\GatewayException;
 use SslPlugin\Gateway\Token;
+use SslPlugin\Panel\Domains;
+use SslPlugin\Panel\ProofException;
+use SslPlugin\Panel\ProofFiles;
+use SslPlugin\Panel\ProofNames;
+use SslPlugin\Panel\ProofZones;
 use SslPlugin\Store\AccountStore;
 use SslPlugin\Store\Record;
 use SslPlugin\Store\StoreData;
@@ -42,9 +43,9 @@ final class Prover
     public function __construct(
         private readonly Client $client,
         private readonly AccountStore $store,
-        private readonly AccountDomains $domains,
-        private readonly ProofFile $files,
-        private readonly ProofDns $dns,
+        private readonly Domains $domains,
+        private readonly ProofFiles $files,
+        private readonly ProofZones $dns,
         private readonly ?\Closure $fetch = null,
     ) {
     }
@@ -151,7 +152,7 @@ final class Prover
         if ($domain->fileName === '' || $domain->value === '') {
             return null; // the authority has not handed out the file yet
         }
-        $row['file'] = ['name' => $domain->fileName, 'content' => $domain->value, 'url' => ProofFile::url($domain->name, $domain->fileName)];
+        $row['file'] = ['name' => $domain->fileName, 'content' => $domain->value, 'url' => ProofNames::url($domain->name, $domain->fileName)];
         $owner       = str_starts_with($domain->name, '*.') ? null : $this->domains->owner($domain->name);
         if ($owner === null) {
             $row['state'] = self::STATE_MANUAL;
@@ -187,7 +188,7 @@ final class Prover
         if ($domain->value === '') {
             return null;
         }
-        $host = ProofDns::fullHost($domain->dnsHost, $domain->name);
+        $host = ProofNames::fullHost($domain->dnsHost, $domain->name);
         $type = $domain->dnsType !== '' ? $domain->dnsType : (str_starts_with($host, '_') && preg_match('/^[a-z0-9._-]+\.[a-z]{2,}\.?$/i', $domain->value) ? 'CNAME' : 'TXT');
         $row['dns'] = ['host' => $host, 'type' => $type, 'value' => $domain->value];
 

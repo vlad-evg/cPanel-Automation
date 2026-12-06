@@ -8,7 +8,7 @@ namespace SslPlugin\Cpanel;
  * The validation record in the domain's DNS zone, when that zone is kept on this server.
  * Uses cPanel's own zone editor calls, so the account can only ever touch its own zones.
  */
-final class ProofDns
+final class ProofDns implements \SslPlugin\Panel\ProofZones
 {
     public const TYPES = ['TXT', 'CNAME'];
     private const TTL  = 300;

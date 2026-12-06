@@ -10,7 +10,7 @@ use SslPlugin\Order\CertBundle;
  * The certificate a website of the account serves, through cPanel's own SSL calls:
  * read what is installed, install another one, and put the old one back.
  */
-final class SiteCertificates
+final class SiteCertificates implements \SslPlugin\Panel\Sites
 {
     public function __construct(private readonly Uapi $uapi)
     {

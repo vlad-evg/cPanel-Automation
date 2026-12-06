@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 use SslPlugin\Cpanel\AccountDomains;
 use SslPlugin\Cpanel\KeyService;
-use SslPlugin\Cpanel\LocalCsr;
+use SslPlugin\Panel\LocalCsr;
 use SslPlugin\Cpanel\ProofDns;
 use SslPlugin\Cpanel\ProofFile;
 use SslPlugin\Cpanel\SiteCertificates;
@@ -44,7 +44,7 @@ file_put_contents($conf, "[req]\ndistinguished_name=dn\n[dn]\n[leaf]\nsubjectAlt
 $pair = static function (int $serial) use ($conf): array {
     $key = openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_EC, 'curve_name' => 'prime256v1']);
     openssl_pkey_export($key, $pem);
-    openssl_x509_export(openssl_csr_sign(openssl_csr_new(['commonName' => 'example.tld'], $key, ['config' => $conf]), null, $key, 200, ['config' => $conf, 'x509_extensions' => 'leaf'], $serial), $cert);
+    openssl_x509_export(openssl_csr_sign(openssl_csr_new(['commonName' => 'example.tld'], $key, ['config' => $conf, 'digest_alg' => 'sha256']), null, $key, 200, ['config' => $conf, 'x509_extensions' => 'leaf', 'digest_alg' => 'sha256'], $serial), $cert);
 
     return ['key' => $pem, 'cert' => trim($cert)];
 };

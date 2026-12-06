@@ -40,7 +40,7 @@ final class Status
             Snapshot::STAGE_ISSUED  => $record->manage === 'elsewhere'
                 ? new self('Managed elsewhere', 'neutral', $record->foreign !== null
                     ? 'Another system replaces this certificate. Its newest version is not installed here, because the private key is not on this server.'
-                    : 'Another system replaces this certificate. This server installs each new version once its private key is in cPanel.')
+                    : 'Another system replaces this certificate. This server installs each new version once its private key is in ' . \SslPlugin\Panel\PanelName::get() . '.')
                 : self::issued($record, $installed, $renewing),
             Snapshot::STAGE_ENDED   => new self('Ended', 'danger', 'This certificate order was cancelled or has ended. Ask your hosting provider for a new token.'),
             default                 => new self('Unknown', 'neutral', 'We could not read the state of this certificate.'),

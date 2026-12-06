@@ -5,7 +5,7 @@ declare(strict_types=1);
 use SslPlugin\Config;
 use SslPlugin\Cpanel\AccountDomains;
 use SslPlugin\Cpanel\KeyService;
-use SslPlugin\Cpanel\LocalCsr;
+use SslPlugin\Panel\LocalCsr;
 use SslPlugin\Cpanel\UapiException;
 use SslPlugin\Gateway\Client;
 use SslPlugin\Gateway\Environment;
@@ -75,7 +75,7 @@ return [
             check(LocalCsr::matchesKey($csr, $key), 'made for this key');
         }
         check(!LocalCsr::matchesKey(LocalCsr::build($rsa, 'example.tld'), $ec), 'another key does not match');
-        throws(UapiException::class, static fn () => LocalCsr::build('not a key', 'example.tld'));
+        throws(\SslPlugin\Panel\PanelException::class, static fn () => LocalCsr::build('not a key', 'example.tld'));
         throws(InvalidArgumentException::class, static fn () => LocalCsr::build($rsa, 'bad name'));
     },
     'domains: main domain first; www and wildcard belong to their domain' => static function () use ($uapi): void {

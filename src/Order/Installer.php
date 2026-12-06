@@ -4,13 +4,14 @@ declare(strict_types=1);
 
 namespace SslPlugin\Order;
 
-use SslPlugin\Cpanel\AccountDomains;
-use SslPlugin\Cpanel\KeyService;
-use SslPlugin\Cpanel\SiteCertificates;
-use SslPlugin\Cpanel\UapiException;
 use SslPlugin\Gateway\Client;
 use SslPlugin\Gateway\GatewayException;
 use SslPlugin\Gateway\Token;
+use SslPlugin\Panel\Domains;
+use SslPlugin\Panel\Keys;
+use SslPlugin\Panel\PanelException;
+use SslPlugin\Panel\PanelName;
+use SslPlugin\Panel\Sites;
 use SslPlugin\Store\AccountStore;
 use SslPlugin\Store\Record;
 use SslPlugin\Store\StoreData;
@@ -32,9 +33,9 @@ final class Installer
     public function __construct(
         private readonly Client $client,
         private readonly AccountStore $store,
-        private readonly KeyService $keys,
-        private readonly AccountDomains $domains,
-        private readonly SiteCertificates $sites,
+        private readonly Keys $keys,
+        private readonly Domains $domains,
+        private readonly Sites $sites,
     ) {
     }
 
@@ -92,8 +93,8 @@ final class Installer
             $sites = $this->targets($bundle);
         } catch (InstallException $e) {
             throw $e->reference === CertBundle::OTHER_KEY ? $e : $this->fail($recordId, $e);
-        } catch (UapiException $e) {
-            throw $this->fail($recordId, new InstallException($e->getMessage(), 'CPANEL · ' . $trace));
+        } catch (PanelException $e) {
+            throw $this->fail($recordId, new InstallException($e->getMessage(), PanelName::tag() . ' · ' . $trace));
         }
 
         $results = [];
@@ -154,7 +155,7 @@ final class Installer
                 $key = $this->keys->keyText($record->keyId);
 
                 return [CertBundle::fromFiles($files, $key), $key, $record->keyId];
-            } catch (UapiException $e) {
+            } catch (PanelException $e) {
                 // the key is gone from cPanel: look for another that fits
             } catch (InstallException $e) {
                 if ($e->reference !== CertBundle::OTHER_KEY) {
@@ -223,7 +224,7 @@ final class Installer
         }
         try {
             $this->sites->install($site, $bundle->certificate, $key, $bundle->chain);
-        } catch (UapiException $e) {
+        } catch (PanelException $e) {
             // cPanel refused: by its own rules nothing was changed, but make sure
             if ($previous !== null && $this->sites->fingerprint($site) !== $previous['fingerprint']) {
                 $this->sites->restore($site, $previous);
@@ -237,7 +238,7 @@ final class Installer
         // cPanel said yes, but the site does not serve it: go back to what worked
         $back = $previous !== null && $this->sites->restore($site, $previous);
 
-        return 'cPanel accepted the certificate but the website does not use it' . ($back ? '; the previous certificate was put back.' : '.');
+        return PanelName::get() . ' accepted the certificate but the website does not use it' . ($back ? '; the previous certificate was put back.' : '.');
     }
 
     private function fail(string $recordId, InstallException $e): InstallException

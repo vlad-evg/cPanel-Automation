@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace SslPlugin\Cpanel;
 
-final class UapiException extends \RuntimeException
+final class UapiException extends \SslPlugin\Panel\PanelException
 {
     /** @param string[] $errors cPanel's own error lines */
     public function __construct(public readonly string $call, public readonly array $errors, string $message = '')

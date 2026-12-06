@@ -11,7 +11,7 @@ namespace SslPlugin\Cpanel;
  * Runs as the account. It writes only inside the account's home directory, never through a link that leads
  * out of it, and only a file name of plain letters, digits, dots, dashes and underscores.
  */
-final class ProofFile
+final class ProofFile implements \SslPlugin\Panel\ProofFiles
 {
     public const FOLDER = '.well-known/pki-validation';
 
