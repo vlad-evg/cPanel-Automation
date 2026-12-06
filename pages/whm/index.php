@@ -11,6 +11,7 @@ declare(strict_types=1);
 require_once '/usr/local/cpanel/php/WHM.php';
 require '/usr/local/cpanel/3rdparty/sslplugin/src/Autoload.php';
 
+use SslPlugin\Branding\Logo;
 use SslPlugin\Config;
 use SslPlugin\View\View;
 use SslPlugin\Web\FormGuard;
@@ -36,8 +37,25 @@ $start = static function (): bool {
     return true;
 };
 
+// an uploaded logo is read here, where PHP knows it really is an upload; the app only ever sees its content
+$uploads = [];
+$file    = $_FILES['logo'] ?? null;
+if (is_array($file) && is_int($file['error'] ?? null)) {
+    $error = $file['error'];
+    $bytes = '';
+    if ($error === UPLOAD_ERR_OK) {
+        $path = (string)($file['tmp_name'] ?? '');
+        if (is_uploaded_file($path) && (int)@filesize($path) <= Logo::MAX_UPLOAD) {
+            $bytes = (string)@file_get_contents($path);
+        } else {
+            $error = UPLOAD_ERR_FORM_SIZE;
+        }
+    }
+    $uploads['logo'] = ['error' => $error, 'bytes' => $bytes];
+}
+
 try {
-    $content = (new WhmApp($guard, $view, $start))->handle((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'), $_GET, $_POST);
+    $content = (new WhmApp($guard, $view, $start))->handle((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'), $_GET, $_POST, $uploads);
 } catch (Throwable $e) {
     error_log('sslplugin: ' . get_class($e) . ': ' . $e->getMessage() . ' in ' . $e->getFile() . ':' . $e->getLine());
     $content = $view->render('cpanel/problem', ['title' => 'Something went wrong', 'text' => 'The page could not be shown.', 'code' => 'WHM-PAGE']);

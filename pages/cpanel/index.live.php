@@ -51,15 +51,22 @@ try {
 $stamp  = (string)(@filemtime(__DIR__ . '/assets/sslplugin.css') ?: 0);
 $accent = $config->accentColour();
 $brand  = $config->brandName();
+$logo   = $config->logo();
+$help   = $config->supportUrl();
 
 print $frame->header();
 ?>
 <link rel="stylesheet" href="assets/sslplugin.css?v=<?= View::e(rawurlencode(Version::current() . '-' . $stamp)) ?>">
 <div class="sp"<?= $accent !== '' ? ' style="--sp-accent:' . View::e($accent) . '"' : '' ?>>
-<?php if ($brand !== ''): ?>
+<?php if ($logo !== ''): ?>
+    <div class="sp-brand"><img src="<?= View::e($logo) ?>" alt="<?= View::e($brand !== '' ? $brand : 'Logo') ?>"></div>
+<?php elseif ($brand !== ''): ?>
     <div class="sp-brand"><span><?= View::e($brand) ?></span></div>
 <?php endif; ?>
 <?= $content ?>
+<?php if ($help !== ''): ?>
+    <p class="sp-small sp-muted sp-foot">Need help? <a href="<?= View::e($help) ?>" target="_blank" rel="noopener noreferrer">Contact support</a></p>
+<?php endif; ?>
 </div>
 <?php
 print $frame->footer();

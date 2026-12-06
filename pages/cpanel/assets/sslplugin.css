@@ -123,8 +123,30 @@
 
 .sp-brand img {
     display: block;
-    max-width: 160px;
-    max-height: 40px;
+    max-width: 240px;
+    max-height: 48px;
+}
+
+/* WHM settings: the logo in use, and the file field */
+.sp .sp-logo-now {
+    display: inline-block;
+    margin: 0 0 8px;
+    padding: 10px 16px;
+    background: var(--sp-card);
+    border: 1px solid var(--sp-border);
+    border-radius: var(--sp-radius);
+}
+
+.sp .sp-logo-now img {
+    display: block;
+    max-width: 240px;
+    max-height: 48px;
+}
+
+.sp .sp-file {
+    display: block;
+    margin-top: 8px;
+    font-size: 14px;
 }
 
 .sp-brand span {

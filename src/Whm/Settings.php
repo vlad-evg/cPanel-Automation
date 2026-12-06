@@ -12,7 +12,7 @@ use SslPlugin\Config;
  */
 final class Settings
 {
-    public const DEFAULTS = ['environment' => 'production', 'brand_name' => '', 'accent_colour' => '', 'support_url' => '', 'renewal_url' => '', 'alerts' => 'on', 'alert_copy' => ''];
+    public const DEFAULTS = ['environment' => 'production', 'brand_name' => '', 'accent_colour' => '', 'support_url' => '', 'renewal_url' => '', 'alerts' => 'on', 'alert_copy' => '', 'logo' => ''];
 
     /** @return array<string,string> what is saved now, with defaults for what is missing */
     public static function current(string $file = Config::FILE): array
@@ -30,7 +30,8 @@ final class Settings
 
     /**
      * @param array<string,mixed> $form the posted fields
-     * @return array{values:array<string,string>,errors:array<string,string>} values are what would be saved
+     * @return array{values:array<string,string>,errors:array<string,string>} values are what would be saved;
+     *         the logo is never taken from the form (WhmApp sets it after checking the uploaded picture)
      */
     public static function fromForm(array $form): array
     {
