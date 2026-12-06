@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace SslPlugin\View;
 
 use SslPlugin\Order\Installer;
+use SslPlugin\Order\Renewal;
 use SslPlugin\Order\Snapshot;
 use SslPlugin\Store\Record;
 
@@ -17,8 +18,12 @@ final class Status
     {
     }
 
-    public static function of(Record $record): self
+    /** @param bool $renewing a new token for this website was already added and is on its way */
+    public static function of(Record $record, bool $renewing = false): self
     {
+        if (Renewal::retired($record)) {
+            return new self('Renewed', 'neutral', 'A newer order has taken over this website. This entry is kept for your records and can be removed.');
+        }
         if ($record->foreign !== null && $record->manage !== 'elsewhere') {
             return new self('Needs your decision', 'warning', 'A newer certificate was issued for this order somewhere else, with a private key this server does not have.');
         }
@@ -36,14 +41,25 @@ final class Status
                 ? new self('Managed elsewhere', 'neutral', $record->foreign !== null
                     ? 'Another system replaces this certificate. Its newest version is not installed here, because the private key is not on this server.'
                     : 'Another system replaces this certificate. This server installs each new version once its private key is in cPanel.')
-                : self::issued($record, $installed),
+                : self::issued($record, $installed, $renewing),
             Snapshot::STAGE_ENDED   => new self('Ended', 'danger', 'This certificate order was cancelled or has ended. Ask your hosting provider for a new token.'),
             default                 => new self('Unknown', 'neutral', 'We could not read the state of this certificate.'),
         };
     }
 
-    private static function issued(Record $record, bool $installed): self
+    private static function issued(Record $record, bool $installed, bool $renewing): self
     {
+        $level = $installed && !Installer::replacementWaits($record) ? Renewal::level($record) : '';
+        if ($renewing && $installed) {
+            return new self('Renewing', 'info', 'A new order for this website is being set up. This certificate stays in place until the new one is installed.');
+        }
+        if ($level === Renewal::LEVEL_ENDED) {
+            return new self('Order ended', 'danger', 'The order behind this certificate has ended. Renew it with your hosting provider to keep your website secure.');
+        }
+        if ($level !== '') {
+            return new self('Renew soon', $level === Renewal::LEVEL_URGENT ? 'danger' : 'warning', 'The order behind this certificate ends on ' . View::date($record->orderEndsAt) . '. Renew it with your hosting provider to keep your website secure.');
+        }
+
         return match (true) {
             default => $installed && Installer::replacementWaits($record)
                 ? new self('Replacing', 'info', 'A new certificate is issued and is being installed. The current one stays in place until then.')

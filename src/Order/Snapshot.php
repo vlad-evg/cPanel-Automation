@@ -37,6 +37,8 @@ final class Snapshot
         /** order number at the seller, for support talk only */
         public readonly string $orderRef,
         public readonly array $domains,
+        /** when the order (the paid period) ends, 0 when the Gateway does not say; known once a certificate is issued */
+        public readonly int $orderEnds = 0,
     ) {
     }
 
@@ -73,6 +75,7 @@ final class Snapshot
             (string)($item['product_id'] ?? ''),
             (string)($order['id'] ?? ''),
             $domains,
+            self::time($item['subscription']['end'] ?? null),
         );
     }
 
@@ -98,6 +101,13 @@ final class Snapshot
     public function reissuePending(): bool
     {
         return str_contains(str_replace([' ', '_', '-'], '', $this->vendorStatus), 'reissuepending');
+    }
+
+    private static function time(mixed $text): int
+    {
+        $stamp = is_string($text) && $text !== '' ? strtotime($text) : false;
+
+        return $stamp !== false && $stamp > 0 ? $stamp : 0;
     }
 
     private static function stage(string $status, string $vendorStatus, bool $hasNames): string

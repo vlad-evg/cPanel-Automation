@@ -25,6 +25,11 @@
  * @var bool $removable
  * @var array<string,string>|null $flash
  * @var bool $busy  a set-up is still running or unconfirmed
+ * @var array{level:string,ends:string,days:int,expires:string,url:string,successor:string}|null $renewal  the order ends soon (or has): what to tell
+ * @var string|null $retiredBy  not null when a renewed order took over: its record ID ('' when that was removed)
+ * @var array{id:string,name:string}|null $renews  the certificate this order renews, while that is still in place
+ * @var string $orderEnds  date the order ends, '' when not known
+ * @var bool $lastOne  the installed certificate runs to the end of the order
  */
 use SslPlugin\View\View;
 
@@ -43,6 +48,43 @@ $tones = ['success' => 'success', 'warning' => 'warning', 'danger' => 'danger', 
 
 <?php if (($flash ?? null) !== null): ?>
 <?= $this->part('notice', $flash) ?>
+<?php endif; ?>
+
+<?php if (($retiredBy ?? null) !== null): ?>
+<?= $this->part('notice', [
+    'tone'   => 'info',
+    'title'  => 'A newer order has taken over',
+    'text'   => 'Your website now uses the certificate of the renewed order. This entry does nothing any more and can be removed.',
+    'action' => $retiredBy !== '' ? '<a class="sp-btn" href="' . $e($self . '?page=view&id=' . rawurlencode($retiredBy)) . '">Open the current certificate</a>' : '',
+]) ?>
+<?php elseif (($renewal ?? null) !== null && $renewal['successor'] !== ''): ?>
+<?= $this->part('notice', [
+    'tone'   => 'info',
+    'title'  => 'The renewal is on its way',
+    'text'   => 'A new order for this website was added. This certificate stays in place until the new one is installed.',
+    'action' => '<a class="sp-btn" href="' . $e($self . '?page=view&id=' . rawurlencode($renewal['successor'])) . '">Open the new order</a>',
+]) ?>
+<?php elseif (($renewal ?? null) !== null): ?>
+<?php
+$renewTone  = ['notice' => 'info', 'warning' => 'warning', 'urgent' => 'danger', 'ended' => 'danger'][$renewal['level']] ?? 'info';
+$renewTitle = $renewal['level'] === 'ended'
+    ? 'This order ended on ' . $renewal['ends']
+    : 'This order ends on ' . $renewal['ends'] . ($renewal['days'] === 0 ? ' (today)' : ' (in ' . (int)$renewal['days'] . ($renewal['days'] === 1 ? ' day)' : ' days)'));
+$renewText  = ($renewal['level'] === 'ended'
+        ? 'The certificate can no longer be replaced' . ($renewal['expires'] !== '' ? ' and expires on ' . $renewal['expires'] : '') . '. After that visitors see a security warning.'
+        : 'Until then we replace the certificate for you. After that day it can no longer be replaced, and visitors see a security warning once it expires' . ($renewal['expires'] !== '' ? ' (' . $renewal['expires'] . ')' : '') . '.')
+    . ' Renew the order with your hosting provider' . ($renewal['url'] === '' ? '' : ' using the button below') . ', then add the new token here. We set the new certificate up with the same settings; the current one stays in place meanwhile.';
+$renewBtns  = ($renewal['url'] !== '' ? '<a class="sp-btn sp-btn--primary" href="' . $e($renewal['url']) . '" target="_blank" rel="noopener noreferrer">Renew</a> ' : '')
+    . '<a class="sp-btn' . ($renewal['url'] === '' ? ' sp-btn--primary' : '') . '" href="' . $e($self . '?page=renew&id=' . rawurlencode($id)) . '">I have a new token</a>';
+?>
+<?= $this->part('notice', ['tone' => $renewTone, 'title' => $renewTitle, 'text' => $renewText, 'action' => $renewBtns]) ?>
+<?php endif; ?>
+<?php if (($renews ?? null) !== null): ?>
+<?= $this->part('notice', [
+    'tone'  => 'info',
+    'title' => 'This order renews ' . ($renews['name'] !== '' ? $renews['name'] : 'a certificate on your list'),
+    'text'  => 'The current certificate stays on your website until this one is issued and installed.',
+]) ?>
 <?php endif; ?>
 
 <?php if ($busy ?? false): ?>
@@ -168,6 +210,9 @@ $tones = ['success' => 'success', 'warning' => 'warning', 'danger' => 'danger', 
 <?php if (($renewsFrom ?? '') !== ''): ?>
                 <dt>Replaced automatically</dt>
                 <dd>From <?= $e($renewsFrom) ?></dd>
+<?php elseif (($lastOne ?? false) && ($retiredBy ?? null) === null): ?>
+                <dt>Replaced automatically</dt>
+                <dd>No: it is the last one of this order</dd>
 <?php endif; ?>
 <?php if (is_array($installed['sites'] ?? null) && $installed['sites'] !== []): ?>
                 <dt>Installed on</dt>
@@ -179,6 +224,10 @@ $tones = ['success' => 'success', 'warning' => 'warning', 'danger' => 'danger', 
 <?php if ($checked > 0): ?>
                 <dt>Last checked</dt>
                 <dd><?= $e(gmdate('j M Y, H:i', $checked)) ?> UTC</dd>
+<?php endif; ?>
+<?php if (($orderEnds ?? '') !== ''): ?>
+                <dt>Order ends</dt>
+                <dd><?= $e($orderEnds) ?></dd>
 <?php endif; ?>
 <?php if ($orderRef !== ''): ?>
                 <dt>Order reference</dt>
@@ -238,17 +287,17 @@ $button = function (string $do, string $label, string $class = '') use ($e, $gua
 <div class="sp-card" style="margin-top:16px">
     <div class="sp-card__head"><h2 class="sp-subtitle">Replace now</h2></div>
     <div class="sp-card__body sp-row sp-row--between">
-        <p class="sp-small sp-muted">This certificate is replaced automatically before it expires. Use this only when you need a new one right away.</p>
+        <p class="sp-small sp-muted"><?= ($lastOne ?? false) ? 'Use this only when you need a new certificate right away. It will not last longer than the current one: the order has to be renewed for that.' : 'This certificate is replaced automatically before it expires. Use this only when you need a new one right away.' ?></p>
         <a class="sp-btn" href="<?= $e($self . '?page=reissue&id=' . rawurlencode($id)) ?>">Replace certificate&hellip;</a>
     </div>
 </div>
 <?php endif; ?>
 
-<?php if ($removable && !($busy ?? false) && $stage === 'new'): ?>
+<?php if ($removable && !($busy ?? false)): ?>
 <div class="sp-card" style="margin-top:16px">
     <div class="sp-card__head"><h2 class="sp-subtitle">Remove from this list</h2></div>
     <div class="sp-card__body">
-        <p class="sp-small sp-muted">Nothing is installed yet, so removing only takes the certificate off this list. The token stays valid and can be added again.</p>
+        <p class="sp-small sp-muted"><?= ($retiredBy ?? null) !== null ? 'A newer order protects the website now, so removing only takes this entry off the list. Nothing changes on your website.' : 'Nothing is installed yet, so removing only takes the certificate off this list. The token stays valid and can be added again.' ?></p>
         <details class="sp-confirm sp-form__actions">
             <summary class="sp-btn sp-btn--danger">Remove</summary>
             <form method="post" action="<?= $e($self . '?page=view&id=' . rawurlencode($id)) ?>" class="sp-row">

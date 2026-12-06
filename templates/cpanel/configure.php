@@ -10,6 +10,7 @@
  * @var array<string,string> $errors  field => message
  * @var array{title:string,text:string,code:string}|null $error
  * @var string[] $keyTypes
+ * @var string $renewing  main name of the certificate this order renews, '' for a first order
  */
 $val     = static fn (string $key): string => is_string($values[$key] ?? null) ? $values[$key] : '';
 $chosen  = $val('domain') !== '' ? $val('domain') : ($domains[0]['name'] ?? '');
@@ -24,9 +25,15 @@ $action   = $self . '?page=configure&id=' . rawurlencode($id);
 <a class="sp-back" href="<?= $e($self . '?page=view&id=' . rawurlencode($id)) ?>">&larr; Back</a>
 <div class="sp-head">
     <div>
+<?php if (($renewing ?? '') !== ''): ?>
+        <p class="sp-step">Renew certificate &middot; Step 2 of 2</p>
+        <h1 class="sp-title">Check the settings</h1>
+        <p class="sp-lead">We filled in how <strong><?= $e($renewing) ?></strong> is set up now. Change what you like, then send. The current certificate stays in place until the new one is installed.</p>
+<?php else: ?>
         <p class="sp-step">Add certificate &middot; Step 2 of 2</p>
         <h1 class="sp-title">Choose what to protect</h1>
         <p class="sp-lead">Pick the website, tell us who to contact, and we do the rest.</p>
+<?php endif; ?>
     </div>
 </div>
 

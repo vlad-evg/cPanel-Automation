@@ -69,6 +69,9 @@ final class Redeemer
         if ($snapshot->productId !== '') {
             $record->productId = $snapshot->productId;
         }
+        if ($snapshot->orderEnds > 0) {
+            $record->orderEndsAt = $snapshot->orderEnds;
+        }
         if ($snapshot->orderRef !== '') {
             $record->orderRef = $snapshot->orderRef;
         }

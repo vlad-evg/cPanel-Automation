@@ -28,6 +28,7 @@ use SslPlugin\Order\Reissuer;
 use SslPlugin\Order\Prover;
 use SslPlugin\Order\RedeemException;
 use SslPlugin\Order\Redeemer;
+use SslPlugin\Order\Renewal;
 use SslPlugin\Order\Snapshot;
 use SslPlugin\Store\AccountStore;
 use SslPlugin\Store\Record;
@@ -45,6 +46,7 @@ use SslPlugin\View\View;
  *   ?page=add         paste a token (POST checks it)
  *   ?page=configure&id=   choose what the certificate protects (POST places the order)
  *   ?page=reissue&id= replace an installed certificate now (GET explains and asks, POST with the ticked box starts it)
+ *   ?page=renew&id=   the order was renewed: paste the new token for a website that already has a certificate
  *   ?page=view&id=    one certificate (POST with do=remove takes it off the list, do=check asks for validation again)
  */
 final class CpanelApp
@@ -89,6 +91,7 @@ final class CpanelApp
                 'add'   => $this->add($method, $post),
                 'configure' => $this->configure($method, is_string($query['id'] ?? null) ? $query['id'] : '', $post),
                 'reissue' => $this->reissue($method, is_string($query['id'] ?? null) ? $query['id'] : '', $post),
+                'renew' => $this->renew($method, is_string($query['id'] ?? null) ? $query['id'] : '', $post),
                 'view'  => $this->show($method, is_string($query['id'] ?? null) ? $query['id'] : '', $post),
                 default => $this->list(),
             };
@@ -105,12 +108,14 @@ final class CpanelApp
         $data = $this->store->read();
         $rows = [];
         foreach ($data->all() as $record) {
+            $level  = Renewal::renewable($record) ? Renewal::level($record) : '';
             $rows[] = [
+                'ends'    => $level !== '' ? ($level === Renewal::LEVEL_ENDED ? 'Order ended ' : 'Order ends ') . View::date($record->orderEndsAt) : '',
                 'id'      => $record->id,
                 'name'    => $record->names[0] ?? '',
                 'more'    => max(0, count($record->names) - 1),
-                'status'  => Status::of($record),
-                'problem' => $record->lastError,
+                'status'  => Status::of($record, Renewal::successor($data, $record) !== null),
+                'problem' => Renewal::retired($record) ? '' : $record->lastError,
                 'expires' => View::date($record->installed['not_after'] ?? null),
                 'added'   => View::date($record->createdAt),
             ];
@@ -182,7 +187,14 @@ final class CpanelApp
             'errors'  => [],
             'error'   => null,
             'keyTypes' => KeyService::TYPES,
+            'renewing' => '',
         ];
+        // a renewal starts from the settings of the certificate it renews
+        $old = $record->renews !== '' ? $this->store->read()->get($record->renews) : null;
+        if ($old !== null) {
+            $state['values']   = Renewal::prefill($old) + $state['values'];
+            $state['renewing'] = (string)($old->names[0] ?? '');
+        }
         if (strtoupper($method) !== 'POST') {
             return $this->view->render('cpanel/configure', $state);
         }
@@ -201,6 +213,8 @@ final class CpanelApp
         try {
             $request = EnrollRequest::fromForm($post, $domains);
             $this->enroller()->enroll($id, $request);
+            // set up for a website that already has a certificate from an earlier order: it renews that one
+            Renewal::linkByName($this->store, $id);
         } catch (EnrollInputException $e) {
             $state['errors'] = $e->errors;
             $state['error']  = ['title' => 'Please check the marked fields', 'text' => '', 'code' => ''];
@@ -269,6 +283,105 @@ final class CpanelApp
         }
 
         return $this->show('GET', $id, [], ['title' => 'A new certificate was requested', 'text' => 'Your website keeps using the current one until the new one is ready. That usually takes a few minutes.', 'tone' => 'success']);
+    }
+
+    /**
+     * A new token for a website that already has a certificate: the order was renewed at the hosting provider.
+     * The token is checked like any other, tied to the certificate it renews, and its form comes filled in.
+     *
+     * @param array<string,mixed> $post
+     */
+    private function renew(string $method, string $id, array $post): string
+    {
+        $data = $this->store->read();
+        $old  = preg_match('/^[0-9a-f]{16}$/', $id) ? $data->get($id) : null;
+        if ($old === null) {
+            return $this->list(['title' => 'That certificate is not on your list', 'text' => 'It may have been removed.', 'tone' => 'warning']);
+        }
+        if (!Renewal::renewable($old)) {
+            return $this->show('GET', $id, []);
+        }
+        $next = Renewal::successor($data, $old);
+        if ($next !== null) {
+            // a new token was already added for it: carry on where that one stands
+            return $next->stage === Snapshot::STAGE_NEW ? $this->configure('GET', $next->id, []) : $this->show('GET', $next->id, []);
+        }
+        $state = [
+            'id'         => $id,
+            'title'      => (string)($old->names[0] ?? ''),
+            'ends'       => View::date($old->orderEndsAt),
+            'ended'      => Renewal::level($old) === Renewal::LEVEL_ENDED,
+            'renewalUrl' => $this->config->renewalUrl(),
+            'pasted'     => '',
+            'error'      => null,
+        ];
+        if (strtoupper($method) !== 'POST') {
+            return $this->view->render('cpanel/renew', $state);
+        }
+        $pasted = is_string($post['token'] ?? null) ? trim($post['token']) : '';
+        $state['pasted'] = mb_substr($pasted, 0, 200);
+        if (!$this->guard->accepts('renew:' . $id, $method, $post)) {
+            $state['error'] = ['title' => 'This page was open for too long', 'text' => 'Please check the token again.', 'code' => ''];
+
+            return $this->view->render('cpanel/renew', $state);
+        }
+        try {
+            $record = (new Redeemer($this->client, $this->config->environment(), $this->store))->redeem($pasted)['record'];
+        } catch (InvalidTokenException $e) {
+            $state['error'] = ['title' => 'We couldn\'t recognise this token', 'text' => 'Most often a few characters are missing at the start or end. Copy it again from the e-mail or the order page of your hosting provider.', 'code' => 'TOKEN_FORMAT'];
+
+            return $this->view->render('cpanel/renew', $state);
+        } catch (RedeemException $e) {
+            $state['error'] = ['title' => 'This token can no longer be used', 'text' => $e->getMessage(), 'code' => 'ORDER_ENDED'];
+
+            return $this->view->render('cpanel/renew', $state);
+        } catch (GatewayException $e) {
+            $state['error'] = [
+                'title' => $e->kind === GatewayException::KIND_TOKEN ? 'We couldn\'t recognise this token' : 'The token could not be checked right now',
+                'text'  => $e->getMessage() . ($e->isTemporary() ? ' Nothing was changed; please try again in a few minutes.' : ''),
+                'code'  => strtoupper($e->kind) . ($e->httpCode ? '-' . $e->httpCode : '') . ' · ' . TraceId::current(),
+            ];
+
+            return $this->view->render('cpanel/renew', $state);
+        }
+        if ($record->id === $old->id) {
+            $state['error'] = ['title' => 'This is the token the certificate already uses', 'text' => 'A renewed order comes with a new token. Look for it in the newest e-mail or order page of your hosting provider.', 'code' => ''];
+
+            return $this->view->render('cpanel/renew', $state);
+        }
+        if (!Renewal::link($this->store, $old->id, $record->id)) {
+            $state['error'] = ['title' => 'This token is already used for another certificate', 'text' => 'It is on your list' . (($record->names[0] ?? '') !== '' ? ' for ' . $record->names[0] : '') . '. A renewal needs a token that is not in use yet.', 'code' => ''];
+
+            return $this->view->render('cpanel/renew', $state);
+        }
+        $state['pasted'] = '';
+
+        return $record->stage === Snapshot::STAGE_NEW
+            ? $this->configure('GET', $record->id, [])
+            : $this->show('GET', $record->id, [], ['title' => 'New order added', 'text' => 'It takes over from the current certificate as soon as its own certificate is installed.', 'tone' => 'success']);
+    }
+
+    /**
+     * What the certificate page says about the end of the order; null while there is nothing to say.
+     *
+     * @return array<string,mixed>|null
+     */
+    private function renewalOf(Record $record, StoreData $data): ?array
+    {
+        $level = Renewal::level($record);
+        $next  = Renewal::successor($data, $record);
+        if (!Renewal::renewable($record) || ($level === '' && $next === null)) {
+            return null; // nothing to say yet; a renewal that is under way is shown however far the end is
+        }
+
+        return [
+            'level'     => $level,
+            'ends'      => View::date($record->orderEndsAt),
+            'days'      => Renewal::daysLeft($record),
+            'expires'   => View::date($record->installed['not_after'] ?? null),
+            'url'       => $this->config->renewalUrl(),
+            'successor' => $next?->id ?? '',
+        ];
     }
 
     /** @param callable(Record):void $change */
@@ -343,17 +456,21 @@ final class CpanelApp
                 ? ['title' => 'Left to the other system', 'text' => 'This server no longer replaces this certificate. A new version is installed here once its private key is in cPanel.', 'tone' => 'success']
                 : ['title' => 'Managed here again', 'text' => 'This server replaces the certificate before it expires.', 'tone' => 'success'];
         } elseif (strtoupper($method) === 'POST') {
-            if (($post['do'] ?? '') === 'remove' && $record->installed === null && $record->stage === Snapshot::STAGE_NEW && $record->operation === null && $this->guard->accepts('remove:' . $id, $method, $post)) {
+            $spare = Renewal::retired($record) || ($record->installed === null && $record->stage === Snapshot::STAGE_NEW && $record->operation === null);
+            if (($post['do'] ?? '') === 'remove' && $spare && $this->guard->accepts('remove:' . $id, $method, $post)) {
                 $this->store->update(static fn (StoreData $data) => $data->remove($id));
 
-                return $this->list(['title' => 'Removed from your list', 'text' => 'The token itself is untouched: you can add it again at any time.', 'tone' => 'success']);
+                return $this->list(['title' => 'Removed from your list', 'text' => Renewal::retired($record) ? 'The certificate that took its place is not affected.' : 'The token itself is untouched: you can add it again at any time.', 'tone' => 'success']);
             }
 
             return $this->list(['title' => 'Nothing was changed', 'text' => 'The page was open for too long. Please try again.', 'tone' => 'warning']);
         }
 
         // a set-up that was interrupted or never confirmed is settled first
-        if (($record->operation['name'] ?? '') === Enroller::OPERATION) {
+        $retired = Renewal::retired($record);
+        if ($retired) {
+            // a newer order holds the website: this entry is shown as it was left, nothing is asked or changed
+        } elseif (($record->operation['name'] ?? '') === Enroller::OPERATION) {
             $record = $this->enroller()->settle($id) ?? $record;
         } elseif (($record->operation['name'] ?? '') === Reissuer::OPERATION) {
             $record = $this->reissuer()->settle($id) ?? $record;
@@ -363,6 +480,9 @@ final class CpanelApp
         $snapshot = null;
         $stale    = null;
         try {
+            if ($retired) {
+                throw new \UnexpectedValueException('retired');
+            }
             $snapshot = Snapshot::fromGateway($this->client->details(Token::parse($record->token)));
             $record   = $this->store->update(static function (StoreData $data) use ($id, $snapshot) {
                 $current = $data->get($id);
@@ -374,7 +494,7 @@ final class CpanelApp
                 return $current;
             }) ?? $record;
         } catch (GatewayException | InvalidTokenException | \UnexpectedValueException $e) {
-            $stale = ['text' => $e instanceof GatewayException ? $e->getMessage() : 'The current state could not be read.', 'code' => TraceId::current()];
+            $stale = $retired ? null : ['text' => $e instanceof GatewayException ? $e->getMessage() : 'The current state could not be read.', 'code' => TraceId::current()];
         }
 
         // proofs of ownership: placed while the order waits, taken away once it no longer does
@@ -417,10 +537,18 @@ final class CpanelApp
             $names[] = ($proofs[$name] ?? []) + ['name' => $name, 'proven' => $domain?->isValidated(), 'method' => $domain?->method ?? '', 'state' => '', 'note' => ''];
         }
 
+        $all     = $this->store->read();
+        $renewal = $this->renewalOf($record, $all);
+        $renews  = $record->renews !== '' ? $all->get($record->renews) : null;
+
         return $this->view->render('cpanel/view', [
+            'renewal'   => $renewal,
+            'retiredBy' => $retired ? ($all->get($record->replacedBy)?->id ?? '') : null,
+            'renews'    => $renews !== null && !Renewal::retired($renews) ? ['id' => $renews->id, 'name' => (string)($renews->names[0] ?? '')] : null,
+            'orderEnds' => View::date($record->orderEndsAt),
             'id'        => $record->id,
             'title'     => $record->names[0] ?? 'New certificate',
-            'status'    => Status::of($record),
+            'status'    => Status::of($record, ($renewal['successor'] ?? '') !== ''),
             'stage'     => $record->stage,
             'names'     => $names,
             'installed' => $record->installed,
@@ -428,17 +556,18 @@ final class CpanelApp
             'added'     => View::date($record->createdAt),
             'checked'   => $record->checkedAt,
             'stale'     => $stale,
-            'removable' => $record->installed === null,
+            'removable' => $retired || ($record->installed === null && $record->stage === Snapshot::STAGE_NEW),
             'flash'     => $flash,
             'busy'      => $busy,
             'checkable' => $snapshot !== null && $snapshot->stage === Snapshot::STAGE_PENDING && !$busy,
             'installable' => $record->stage === Snapshot::STAGE_ISSUED && ($record->installed === null || Installer::replacementWaits($record)) && !$busy,
             'installing'  => Installer::running($record),
             'reissuable'  => Reissuer::possible($record) && $snapshot !== null && $record->foreign === null && $record->manage !== 'elsewhere',
+            'lastOne'     => Renewal::lastCertificate($record),
             'foreign'     => $record->foreign !== null && $record->stage === Snapshot::STAGE_ISSUED,
             'elsewhere'   => $record->manage === 'elsewhere',
             'takeover'    => Reissuer::possible($record) && $snapshot !== null,
-            'renewsFrom'  => Reissuer::dueFrom($record) > 0 && $record->stage === Snapshot::STAGE_ISSUED && $record->foreign === null && $record->manage !== 'elsewhere' ? View::date(max(Reissuer::dueFrom($record), time())) : '',
+            'renewsFrom'  => Reissuer::dueFrom($record) > 0 && !$retired && !Renewal::lastCertificate($record) && $record->stage === Snapshot::STAGE_ISSUED && $record->foreign === null && $record->manage !== 'elsewhere' ? View::date(max(Reissuer::dueFrom($record), time())) : '',
         ]);
     }
 }

@@ -65,6 +65,11 @@ final class Reissuer
         if ($record->foreign !== null || $record->manage === 'elsewhere' || $record->unseenSince > 0) {
             return false; // replaced somewhere else: never automatic, the owner decides
         }
+        if (Renewal::retired($record) || Renewal::lastCertificate($record)) {
+            // a newer order took over, or this certificate already runs to the end of the order: a replacement
+            // could not last a day longer, so the next step is a renewal by the customer, not a reissue
+            return false;
+        }
         if ($record->operation !== null && (($record->operation['name'] ?? '') === self::OPERATION || $now - (int)($record->operation['started_at'] ?? 0) < self::RUNNING_FOR)) {
             return false; // an open replacement is settled first; anything else that just started is left alone
         }
@@ -79,7 +84,7 @@ final class Reissuer
     /** True when a replacement can be started by hand: an installed, current certificate and nothing else going on. */
     public static function possible(Record $record): bool
     {
-        if ($record->stage !== Snapshot::STAGE_ISSUED || $record->operation !== null) {
+        if ($record->stage !== Snapshot::STAGE_ISSUED || $record->operation !== null || Renewal::retired($record)) {
             return false;
         }
         if ($record->foreign !== null || $record->manage === 'elsewhere') {

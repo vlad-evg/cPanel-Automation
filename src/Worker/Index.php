@@ -40,6 +40,7 @@ final class Index
                 'stage'      => in_array($row['stage'] ?? '', self::STAGES, true) ? $row['stage'] : 'unknown',
                 'installed'  => ($row['installed'] ?? false) === true,
                 'not_after'  => max(0, (int)($row['not_after'] ?? 0)),
+                'order_ends' => max(0, (int)($row['order_ends'] ?? 0)),
                 'sites'      => $sites,
                 'problem'    => is_string($row['problem'] ?? null) ? mb_substr((string)preg_replace('/[\x00-\x1f\x7f]+/', ' ', $row['problem']), 0, 300) : '',
                 'checked_at' => max(0, (int)($row['checked_at'] ?? 0)),

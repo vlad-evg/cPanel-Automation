@@ -50,6 +50,14 @@ final class Config
         return preg_match('/^#[0-9a-fA-F]{6}$/', $colour) ? strtolower($colour) : '';
     }
 
+    /** Where the hosting provider sells the renewal of an order; '' = no link, the customer is told to ask the provider. */
+    public function renewalUrl(): string
+    {
+        $url = (string)($this->data['renewal_url'] ?? '');
+
+        return preg_match('#^https://[^\s"\'<>]+$#', $url) ? $url : '';
+    }
+
     public function supportUrl(): string
     {
         $url = (string)($this->data['support_url'] ?? '');

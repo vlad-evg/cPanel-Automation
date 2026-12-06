@@ -18,6 +18,7 @@ use SslPlugin\Order\Prover;
 use SslPlugin\Order\Redeemer;
 use SslPlugin\Order\ReissueException;
 use SslPlugin\Order\Reissuer;
+use SslPlugin\Order\Renewal;
 use SslPlugin\Order\Snapshot;
 use SslPlugin\Store\AccountStore;
 use SslPlugin\Store\Record;
@@ -32,7 +33,8 @@ use SslPlugin\Store\StoreException;
  *   waiting for validation         -> keep the proof in place, ask the authority to look
  *   issued                         -> install; a failed install is tried again later, not every run
  *   issued or ended                -> take the validation proofs away
- *   installed, close to its end    -> request a replacement with a new key (then validation and install as above)
+ *   installed, close to its end    -> request a replacement with a new key (then validation and install as above);
+ *                                     not when the certificate already runs to the end of the order: then the customer renews
  *   at the end                     -> delete keys of the plugin that nothing uses any more
  *
  * One certificate failing never stops the others. Only one run per account at a time.
@@ -93,8 +95,8 @@ final class AccountJob
     {
         try {
             $record = $this->store->read()->get($id);
-            if ($record === null) {
-                return;
+            if ($record === null || Renewal::retired($record)) {
+                return; // gone, or a newer order has taken its place
             }
             if (($record->operation['name'] ?? '') === Enroller::OPERATION) {
                 $record = $this->enroller->settle($id) ?? $record;
@@ -199,12 +201,16 @@ final class AccountJob
     {
         $rows = [];
         foreach ($this->store->read()->all() as $record) {
+            if (Renewal::retired($record)) {
+                continue; // its successor is on the list
+            }
             $rows[] = [
                 'name'       => (string)($record->names[0] ?? ''),
                 'names'      => count($record->names),
                 'stage'      => $record->stage,
                 'installed'  => $record->installed !== null,
                 'not_after'  => (int)($record->installed['not_after'] ?? 0),
+                'order_ends' => $record->orderEndsAt,
                 'sites'      => array_values(array_map('strval', (array)($record->installed['sites'] ?? []))),
                 'problem'    => $paused !== '' ? $paused : $record->lastError,
                 'checked_at' => $record->checkedAt,

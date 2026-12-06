@@ -88,7 +88,7 @@ $addUrl = $self . '?page=add';
 <?php endif; ?>
             </div>
             <div class="sp-list__cell"><?= $this->part('badge', ['status' => $row['status']]) ?></div>
-            <div class="sp-list__cell"><span class="sp-list__label">Expires </span><?= $row['expires'] !== '' ? $e($row['expires']) : '<span class="sp-muted">Not issued yet</span>' ?></div>
+            <div class="sp-list__cell"><span class="sp-list__label">Expires </span><?= $row['expires'] !== '' ? $e($row['expires']) : '<span class="sp-muted">Not issued yet</span>' ?><?php if (($row['ends'] ?? '') !== ''): ?><div class="sp-list__sub"><span><?= $e($row['ends']) ?></span></div><?php endif; ?></div>
             <div class="sp-list__cell"><span class="sp-list__label">Added </span><?= $e($row['added']) ?></div>
 <?php if ($row['problem'] !== ''): ?>
             <p class="sp-list__problem"><?= $e($row['problem']) ?></p>

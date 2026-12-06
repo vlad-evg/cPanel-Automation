@@ -91,6 +91,7 @@ final class Enroller
             $r->keyId   = $key['id'];
             $r->keyType = $key['type'];
             $r->names   = $request->names();
+            $r->choices = $request->choices();
             Redeemer::apply($r, $snapshot);
             if ($r->stage === Snapshot::STAGE_NEW) {
                 // accepted, but the answer does not list the names yet: it is with the authority all the same

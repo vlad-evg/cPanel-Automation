@@ -44,6 +44,9 @@ final class Installer
         if ($record->stage !== Snapshot::STAGE_ISSUED || self::running($record) || ($record->operation['name'] ?? '') === Reissuer::OPERATION) {
             return false;
         }
+        if (Renewal::retired($record)) {
+            return false; // a newer order holds the website now; this one must never be put back over it
+        }
         if ($record->unseenSince > 0) {
             return true; // a certificate nobody here asked for may be waiting: look at it
         }
@@ -124,6 +127,9 @@ final class Installer
             $r->lastError = $failed === [] ? '' : 'Installed, but not on every website: ' . implode('; ', array_map(static fn (string $s, string $why): string => $s . ' (' . $why . ')', array_keys($failed), $failed));
             $r->finish();
         });
+
+        // the first certificate of a renewal is in place: the order it renews steps back
+        Renewal::retire($this->store, $record);
 
         return ['record' => $record, 'sites' => $results];
     }

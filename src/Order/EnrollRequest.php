@@ -114,6 +114,21 @@ final class EnrollRequest
         return array_merge([$this->commonName], $this->extraNames);
     }
 
+    /** @return array<string,mixed> what was chosen, kept with the certificate to fill in the form of its renewal */
+    public function choices(): array
+    {
+        $wildcard = str_starts_with($this->commonName, '*.');
+
+        return [
+            'domain'   => $wildcard ? substr($this->commonName, 2) : $this->commonName,
+            'wildcard' => $wildcard,
+            'more'     => $this->extraNames,
+            'key_type' => $this->keyType,
+            'proof'    => $this->proof,
+            'contact'  => $this->contact,
+        ];
+    }
+
     /** The method the Gateway is told for one name. */
     public function methodFor(string $name): string
     {

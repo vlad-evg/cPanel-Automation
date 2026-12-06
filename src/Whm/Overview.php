@@ -27,7 +27,7 @@ final class Overview
     {
         $now    = $now ?? time();
         $data   = is_readable($file) ? json_decode((string)@file_get_contents($file), true) : null;
-        $counts = ['accounts' => 0, 'certificates' => 0, 'active' => 0, 'progress' => 0, 'problems' => 0, 'expiring' => 0];
+        $counts = ['accounts' => 0, 'certificates' => 0, 'active' => 0, 'progress' => 0, 'problems' => 0, 'expiring' => 0, 'renewals' => 0];
         $rows   = [];
         foreach (is_array($data['accounts'] ?? null) ? $data['accounts'] : [] as $account => $certificates) {
             // the file is root's own, but what is in it came from the accounts: clean it again on the way out
@@ -48,7 +48,12 @@ final class Overview
                 if ($row['installed'] && $days !== null && $days <= self::EXPIRING_DAYS) {
                     $counts['expiring']++;
                 }
-                $rows[] = $row + ['account' => $account, 'label' => $label, 'tone' => $tone, 'days' => $days];
+                // the order itself ends soon: the customer has to renew, which is the hosting provider's sale
+                $left = $row['order_ends'] > 0 ? (int)floor(($row['order_ends'] - $now) / 86400) : null;
+                if ($row['installed'] && $left !== null && $left <= self::EXPIRING_DAYS) {
+                    $counts['renewals']++;
+                }
+                $rows[] = $row + ['account' => $account, 'label' => $label, 'tone' => $tone, 'days' => $days, 'order_days' => $left];
             }
         }
         // what needs a look comes first, then by expiry

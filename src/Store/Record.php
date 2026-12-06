@@ -78,6 +78,19 @@ final class Record
     /** '' = the plugin replaces the certificate itself; 'elsewhere' = another system does, this server only installs */
     public string $manage = '';
 
+    /** when the order (the paid period) ends, as the Gateway reports it; 0 = not known yet */
+    public int $orderEndsAt = 0;
+    /** ID of the record this one renews: a new token for a website that already has a certificate from an earlier order */
+    public string $renews = '';
+    /** ID of the record that renewed this one and is installed: this record is retired, nothing is done for it any more */
+    public string $replacedBy = '';
+    /**
+     * What was chosen when the order was set up, kept to fill in the form of its renewal:
+     * {domain, wildcard, more, key_type, proof, contact{first_name, last_name, email, phone}}.
+     * @var array<string,mixed>|null
+     */
+    public ?array $choices = null;
+
     public int $createdAt = 0;
     public int $updatedAt = 0;
     public int $checkedAt = 0;
@@ -95,6 +108,7 @@ final class Record
         'proofs' => 'proofs', 'rechecked_at' => 'recheckedAt', 'install_tried_at' => 'installTriedAt',
         'reissue_tried_at' => 'reissueTriedAt', 'reissue_failures' => 'reissueFailures',
         'unseen_since' => 'unseenSince', 'files_seen_at' => 'filesSeenAt', 'foreign' => 'foreign', 'manage' => 'manage',
+        'order_ends_at' => 'orderEndsAt', 'renews' => 'renews', 'replaced_by' => 'replacedBy', 'choices' => 'choices',
         'created_at' => 'createdAt', 'updated_at' => 'updatedAt', 'checked_at' => 'checkedAt', 'last_error' => 'lastError',
     ];
 

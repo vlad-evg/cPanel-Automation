@@ -51,7 +51,7 @@ return [
         $d = $dir();
         $index($d . '/index.json');
         $o = Overview::load($d . '/index.json', $now);
-        same(['accounts' => 2, 'certificates' => 4, 'active' => 2, 'progress' => 1, 'problems' => 1, 'expiring' => 1], $o->counts);
+        same(['accounts' => 2, 'certificates' => 4, 'active' => 2, 'progress' => 1, 'problems' => 1, 'expiring' => 1, 'renewals' => 0], $o->counts);
         same(['old.bob.tld', 'bob.tld', 'shop.alice.tld', 'alice.tld'], array_column($o->rows, 'name'), 'trouble first, then what ends soonest');
         same(['Needs attention', 'In progress', 'Active', 'Active'], array_column($o->rows, 'label'));
         same(10, $o->rows[2]['days']);
