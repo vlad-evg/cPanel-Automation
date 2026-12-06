@@ -20,6 +20,7 @@ for THEME in jupiter meridian; do
 done
 
 [ -f "/var/cpanel/apps/$ID.conf" ] && /usr/local/cpanel/bin/unregister_appconfig "$ID" >/dev/null 2>&1
+[ -f "/usr/local/cpanel/3rdparty/$ID/bin/hook.php" ] && /usr/local/cpanel/bin/manage_hooks delete script "/usr/local/cpanel/3rdparty/$ID/bin/hook.php" >/dev/null 2>&1
 rm -f "/etc/cron.d/$ID"
 rm -rf "/usr/local/cpanel/whostmgr/docroot/cgi/$ID" "/usr/local/cpanel/3rdparty/$ID" "/usr/local/cpanel/whostmgr/addonfeatures/$ID" "/var/cpanel/$ID"
 echo "Removed."

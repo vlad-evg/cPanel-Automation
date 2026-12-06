@@ -58,14 +58,17 @@ final class AccountJob
         private readonly KeyService $keys,
         private readonly Reissuer $reissuer,
         private readonly ?\SslPlugin\Alert\Alerts $alerts = null,
+        private readonly ?\SslPlugin\Cpanel\AccountDomains $domains = null,
     ) {
     }
 
     /**
      * @return array{ran:bool,certificates:array<int,array<string,mixed>>} the state after the run, without any secret;
      *         ran is false when the account has nothing here or another run is still going
+     * @param bool $checkSites cPanel reported a change to the account's domains: see whether the websites the
+     *        certificates are installed on still exist
      */
-    public function run(): array
+    public function run(bool $checkSites = false): array
     {
         $data    = $this->store->read();
         $records = $data->all();
@@ -83,6 +86,9 @@ final class AccountJob
             return ['ran' => false, 'certificates' => $this->summary()];
         }
         try {
+            if ($checkSites) {
+                $this->sitesChanged();
+            }
             foreach ($records as $record) {
                 $this->step($record->id);
             }
@@ -167,6 +173,42 @@ final class AccountJob
             // already written to the record in customer wording
         } catch (GatewayException | InvalidTokenException | UapiException | StoreException | \UnexpectedValueException $e) {
             // a Gateway or cPanel hiccup: the next run tries again; nothing is recorded against the certificate
+        }
+    }
+
+    /**
+     * A domain was removed from the account (or the account's domain was changed): a certificate that was installed
+     * on a website that is gone is no longer shown as installed there. With no website left it is not installed at
+     * all; the owner sees why, and the hourly install puts it back by itself when the website returns.
+     */
+    private function sitesChanged(): void
+    {
+        try {
+            $names = $this->domains?->names() ?? [];
+            if ($names === []) {
+                return; // an account always has its main domain: an empty list is no answer
+            }
+            $this->store->update(static function (StoreData $data) use ($names): void {
+                foreach ($data->all() as $record) {
+                    $sites = array_values(array_map('strval', (array)($record->installed['sites'] ?? [])));
+                    $left  = array_values(array_intersect($sites, $names));
+                    if ($record->installed === null || $sites === [] || $left === $sites || Renewal::retired($record)) {
+                        continue;
+                    }
+                    if ($left !== []) {
+                        $record->installed['sites'] = $left;
+                    } else {
+                        $record->installed      = null;
+                        $record->installTriedAt = time();
+                        $record->lastError      = (count($sites) === 1 ? 'The website ' . $sites[0] . ' is' : 'The websites ' . implode(', ', $sites) . ' are')
+                            . ' no longer part of this hosting account, so this certificate is not installed any more.'
+                            . ' Add the website again and the certificate is installed again within the hour, or remove the certificate from this list.';
+                    }
+                    $data->put($record);
+                }
+            });
+        } catch (UapiException | StoreException $e) {
+            // the daily look notices it as well
         }
     }
 
