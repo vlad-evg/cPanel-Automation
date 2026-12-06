@@ -887,6 +887,10 @@
     max-width: 140px;
 }
 
+.sp .sp-input--medium {
+    max-width: 240px;
+}
+
 .sp .sp-foot {
     margin-top: 16px;
 }

@@ -20,6 +20,8 @@ use SslPlugin\Order\EnrollException;
 use SslPlugin\Order\EnrollInputException;
 use SslPlugin\Order\EnrollRequest;
 use SslPlugin\Order\CertBundle;
+use SslPlugin\Order\DownloadException;
+use SslPlugin\Order\Downloads;
 use SslPlugin\Order\Enroller;
 use SslPlugin\Order\InstallException;
 use SslPlugin\Order\Installer;
@@ -48,10 +50,15 @@ use SslPlugin\View\View;
  *   ?page=reissue&id= replace an installed certificate now (GET explains and asks, POST with the ticked box starts it)
  *   ?page=renew&id=   the order was renewed: paste the new token for a website that already has a certificate
  *   ?page=view&id=    one certificate (POST with do=remove takes it off the list, do=check asks for validation again)
+ *   ?page=download&id=   POST only: a file of an installed certificate (download() hands it to the page file, which
+ *                        sends it instead of a page; when it cannot be made, the certificate's page says why)
  */
 final class CpanelApp
 {
     public const SELF = 'index.live.php';
+
+    /** why the last download() gave no file, shown on the certificate's page @var array<string,string>|null */
+    private ?array $downloadProblem = null;
 
     public function __construct(
         private readonly AccountStore $store,
@@ -63,6 +70,48 @@ final class CpanelApp
         /** reads a web address, null when it cannot tell; used to see whether a validation file is visible */
         private readonly ?\Closure $fetch = null,
     ) {
+    }
+
+    /**
+     * A file to send instead of a page, or null when this request is not a download or the file cannot be made
+     * (handle() then shows the certificate's page with the reason).
+     *
+     * @param array<string,mixed> $query
+     * @param array<string,mixed> $post
+     * @return array{name:string,type:string,body:string}|null
+     */
+    public function download(string $method, array $query, array $post): ?array
+    {
+        $this->downloadProblem = null;
+        $id = is_string($query['id'] ?? null) ? $query['id'] : '';
+        if (($query['page'] ?? '') !== 'download' || !preg_match('/^[0-9a-f]{16}$/', $id)) {
+            return null;
+        }
+        try {
+            $data   = $this->store->read();
+            $record = $this->store->isFromAnotherServer($data) ? null : $data->get($id);
+            if ($record === null) {
+                return null;
+            }
+            // a file with a private key in it is only ever the answer to our own form, never to a link
+            if (!$this->guard->accepts('download:' . $id, $method, $post)) {
+                $this->downloadProblem = ['title' => 'Nothing was downloaded', 'text' => 'The page was open for too long. Please try again.', 'tone' => 'warning'];
+
+                return null;
+            }
+
+            return (new Downloads(new SiteCertificates($this->uapi), new KeyService($this->uapi)))->file(
+                $record,
+                is_string($post['format'] ?? null) ? $post['format'] : '',
+                is_string($post['password'] ?? null) ? $post['password'] : '',
+            );
+        } catch (DownloadException $e) {
+            $this->downloadProblem = ['title' => 'The file could not be made', 'text' => $e->getMessage(), 'tone' => 'danger'];
+        } catch (UapiException | StoreException $e) {
+            $this->downloadProblem = ['title' => 'The file could not be made', 'text' => 'cPanel did not answer. Please try again in a moment.', 'tone' => 'danger'];
+        }
+
+        return null;
     }
 
     /**
@@ -93,6 +142,7 @@ final class CpanelApp
                 'reissue' => $this->reissue($method, is_string($query['id'] ?? null) ? $query['id'] : '', $post),
                 'renew' => $this->renew($method, is_string($query['id'] ?? null) ? $query['id'] : '', $post),
                 'view'  => $this->show($method, is_string($query['id'] ?? null) ? $query['id'] : '', $post),
+                'download' => $this->show('GET', is_string($query['id'] ?? null) ? $query['id'] : '', [], $this->downloadProblem),
                 default => $this->list(),
             };
         } catch (UapiException $e) {
@@ -564,6 +614,7 @@ final class CpanelApp
             'installing'  => Installer::running($record),
             'reissuable'  => Reissuer::possible($record) && $snapshot !== null && $record->foreign === null && $record->manage !== 'elsewhere',
             'lastOne'     => Renewal::lastCertificate($record),
+            'downloadable' => $record->installed !== null && (string)($record->installed['fingerprint'] ?? '') !== '',
             'foreign'     => $record->foreign !== null && $record->stage === Snapshot::STAGE_ISSUED,
             'elsewhere'   => $record->manage === 'elsewhere',
             'takeover'    => Reissuer::possible($record) && $snapshot !== null,

@@ -40,6 +40,19 @@ try {
         new UapiLive($cpanel),
         \SslPlugin\Cpanel\WebLook::fetch(...),
     );
+    // a download is sent instead of a page: no cPanel frame around it, never kept by the browser or anything between
+    $file = $app->download((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'), $_GET, $_POST);
+    if ($file !== null) {
+        header('Content-Type: ' . $file['type']);
+        header('Content-Disposition: attachment; filename="' . $file['name'] . '"');
+        header('Content-Length: ' . strlen($file['body']));
+        header('Cache-Control: no-store, private');
+        header('Pragma: no-cache');
+        header('X-Content-Type-Options: nosniff');
+        echo $file['body'];
+        $cpanel->end();
+        exit;
+    }
     $content = $app->handle((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'), $_GET, $_POST);
 } catch (Throwable $e) {
     // never a blank page or a PHP error for the customer; the detail goes to cPanel's error log
