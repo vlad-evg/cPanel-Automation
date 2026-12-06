@@ -12,7 +12,7 @@ use SslPlugin\Config;
  */
 final class Settings
 {
-    public const DEFAULTS = ['environment' => 'production', 'brand_name' => '', 'accent_colour' => '', 'support_url' => '', 'renewal_url' => ''];
+    public const DEFAULTS = ['environment' => 'production', 'brand_name' => '', 'accent_colour' => '', 'support_url' => '', 'renewal_url' => '', 'alerts' => 'on', 'alert_copy' => ''];
 
     /** @return array<string,string> what is saved now, with defaults for what is missing */
     public static function current(string $file = Config::FILE): array
@@ -55,6 +55,13 @@ final class Settings
             if ($values[$key] !== '' && (strlen($values[$key]) > 300 || !preg_match('#^https://[A-Za-z0-9.-]+(:[0-9]+)?(/[^\s"\'<>]*)?$#', $values[$key]))) {
                 $errors[$key] = 'The address of the ' . $what . ' must start with https:// and contain no spaces or quotes.';
             }
+        }
+
+        // a form without the alert fields (an older page left open) changes nothing about them
+        $values['alerts'] = !isset($form['alerts_shown']) || $text('alerts') === 'on' ? 'on' : 'off';
+        $values['alert_copy'] = $text('alert_copy');
+        if ($values['alert_copy'] !== '' && \SslPlugin\Alert\SendmailMailer::address($values['alert_copy']) === '') {
+            $errors['alert_copy'] = 'Please enter one e-mail address, or leave it empty.';
         }
 
         return ['values' => $values, 'errors' => $errors];

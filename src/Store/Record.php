@@ -91,6 +91,13 @@ final class Record
      */
     public ?array $choices = null;
 
+    /** since when the order has been waiting at the certificate authority (0 = it is not waiting) */
+    public int $pendingSince = 0;
+    /** since when lastError has been set without a break (0 = no problem); kept by the alerts */
+    public int $problemSince = 0;
+    /** e-mail alerts already sent, by occasion key => when @var array<string,int>|null */
+    public ?array $alerts = null;
+
     public int $createdAt = 0;
     public int $updatedAt = 0;
     public int $checkedAt = 0;
@@ -109,6 +116,7 @@ final class Record
         'reissue_tried_at' => 'reissueTriedAt', 'reissue_failures' => 'reissueFailures',
         'unseen_since' => 'unseenSince', 'files_seen_at' => 'filesSeenAt', 'foreign' => 'foreign', 'manage' => 'manage',
         'order_ends_at' => 'orderEndsAt', 'renews' => 'renews', 'replaced_by' => 'replacedBy', 'choices' => 'choices',
+        'pending_since' => 'pendingSince', 'problem_since' => 'problemSince', 'alerts' => 'alerts',
         'created_at' => 'createdAt', 'updated_at' => 'updatedAt', 'checked_at' => 'checkedAt', 'last_error' => 'lastError',
     ];
 

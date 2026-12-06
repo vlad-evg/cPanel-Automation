@@ -58,6 +58,18 @@ final class Config
         return preg_match('#^https://[^\s"\'<>]+$#', $url) ? $url : '';
     }
 
+    /** E-mail alerts to the account owner; on unless the hosting provider switched them off. */
+    public function alertsOn(): bool
+    {
+        return ($this->data['alerts'] ?? 'on') !== 'off';
+    }
+
+    /** An address of the hosting provider that gets a copy of every alert, or ''. */
+    public function alertCopy(): string
+    {
+        return \SslPlugin\Alert\SendmailMailer::address((string)($this->data['alert_copy'] ?? ''));
+    }
+
     public function supportUrl(): string
     {
         $url = (string)($this->data['support_url'] ?? '');

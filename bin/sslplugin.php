@@ -163,6 +163,7 @@ try {
                 new Installer($client, $files, $keys, $sites, new SiteCertificates($uapi)),
                 $keys,
                 new Reissuer($client, $files, $keys),
+                new \SslPlugin\Alert\Alerts($files, new \SslPlugin\Alert\SendmailMailer(Config::load()->brandName()), static fn (): string => $sites->contactEmail(), Config::load()),
             );
             echo json_encode($job->run(), JSON_UNESCAPED_SLASHES), "\n";
             exit(0);

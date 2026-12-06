@@ -35,7 +35,8 @@ use SslPlugin\Store\StoreException;
  *   issued or ended                -> take the validation proofs away
  *   installed, close to its end    -> request a replacement with a new key (then validation and install as above);
  *                                     not when the certificate already runs to the end of the order: then the customer renews
- *   at the end                     -> delete keys of the plugin that nothing uses any more
+ *   at the end                     -> delete keys of the plugin that nothing uses any more, and e-mail the owner
+ *                                     about what needs them (Alert\Alerts)
  *
  * One certificate failing never stops the others. Only one run per account at a time.
  */
@@ -56,6 +57,7 @@ final class AccountJob
         private readonly Installer $installer,
         private readonly KeyService $keys,
         private readonly Reissuer $reissuer,
+        private readonly ?\SslPlugin\Alert\Alerts $alerts = null,
     ) {
     }
 
@@ -72,6 +74,8 @@ final class AccountJob
         }
         if ($this->store->isFromAnotherServer($data)) {
             // moved or restored from another server: nothing is touched until the account owner confirms
+            $this->tell();
+
             return ['ran' => false, 'certificates' => $this->summary('Moved from another server: waiting for the account owner to confirm it in cPanel.')];
         }
         $lock = @fopen($this->store->directory() . '/job.lock', 'c');
@@ -83,6 +87,7 @@ final class AccountJob
                 $this->step($record->id);
             }
             $this->cleanKeys();
+            $this->tell();
         } finally {
             flock($lock, LOCK_UN);
             fclose($lock);
@@ -162,6 +167,16 @@ final class AccountJob
             // already written to the record in customer wording
         } catch (GatewayException | InvalidTokenException | UapiException | StoreException | \UnexpectedValueException $e) {
             // a Gateway or cPanel hiccup: the next run tries again; nothing is recorded against the certificate
+        }
+    }
+
+    /** E-mail alerts for what needs the owner. Whatever goes wrong here never fails the run. */
+    private function tell(): void
+    {
+        try {
+            $this->alerts?->run();
+        } catch (\Throwable $e) {
+            // told on a later run
         }
     }
 
