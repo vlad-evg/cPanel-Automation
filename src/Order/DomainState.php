@@ -54,13 +54,20 @@ final class DomainState
             }
         }
 
+        $value   = trim((string)$value);
+        $dnsHost = (string)($validation['host'] ?? $validation['record'] ?? $validation['name'] ?? '');
+        // some sellers give a DNS proof as one line, the way a zone file reads: "_abc.example.com CNAME target.ca.tld"
+        if ($method === self::METHOD_DNS && $dnsHost === '' && preg_match('/^(\S+)\s+(?:\d+\s+)?(?:IN\s+)?(CNAME|TXT)\s+"?(\S.*?)"?$/i', $value, $line) === 1) {
+            [$dnsHost, $dnsType, $value] = [$line[1], strtoupper($line[2]), $line[3]];
+        }
+
         return new self(
             strtolower(trim((string)($row['name'] ?? ''))),
             $method,
             strtolower(trim((string)($row['status'] ?? $validation['status'] ?? ''))),
             (string)($validation['file_name'] ?? $validation['filename'] ?? ''),
-            trim((string)$value),
-            (string)($validation['host'] ?? $validation['record'] ?? $validation['name'] ?? ''),
+            $value,
+            $dnsHost,
             $dnsType,
             $method === self::METHOD_EMAIL ? (string)($validation['email'] ?? $row['email'] ?? (str_contains($raw, '@') ? $raw : '')) : '',
             is_bool($row['approved'] ?? null) ? $row['approved'] : null,

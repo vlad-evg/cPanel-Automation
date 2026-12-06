@@ -83,6 +83,19 @@ return [
         check(DomainState::fromGateway(['name' => 'a.tld', 'method' => 'https', 'approved' => true])->isValidated(), 'approved: true is proven');
         check(DomainState::fromGateway(['name' => 'a.tld', 'status' => 'validated'])->isValidated(), 'a status word works when there is no yes / no');
     },
+    'snapshot: a DNS proof given as one zone-file line is taken apart' => static function (): void {
+        $one = DomainState::fromGateway(['name' => 'example.tld', 'method' => 'dns', 'validation' => ['value' => '_ABC123.example.tld CNAME DEF456.789.t01.ca-name.tld']]);
+        same(['_ABC123.example.tld', 'CNAME', 'DEF456.789.t01.ca-name.tld'], [$one->dnsHost, $one->dnsType, $one->value]);
+        $txt = DomainState::fromGateway(['name' => 'example.tld', 'method' => 'dns', 'validation' => ['value' => '_dnsauth.example.tld 300 IN TXT "2024abc def"']]);
+        same(['_dnsauth.example.tld', 'TXT', '2024abc def'], [$txt->dnsHost, $txt->dnsType, $txt->value]);
+        // fields the seller already gives apart are left alone, and so is a plain value
+        $apart = DomainState::fromGateway(['name' => 'example.tld', 'method' => 'dns', 'validation' => ['host' => '_x', 'type' => 'txt', 'value' => 'a CNAME b']]);
+        same(['_x', 'TXT', 'a CNAME b'], [$apart->dnsHost, $apart->dnsType, $apart->value]);
+        $plain = DomainState::fromGateway(['name' => 'example.tld', 'method' => 'dns_txt', 'validation' => ['value' => 'just-a-value']]);
+        same(['', 'TXT', 'just-a-value'], [$plain->dnsHost, $plain->dnsType, $plain->value]);
+        $file = DomainState::fromGateway(['name' => 'example.tld', 'method' => 'http', 'validation' => ['file_name' => 'a.txt', 'value' => 'x CNAME y']]);
+        same(['', 'x CNAME y'], [$file->dnsHost, $file->value]);
+    },
     'snapshot: issued, reissue running, ended' => static function () use ($issued): void {
         same(Snapshot::STAGE_ISSUED, Snapshot::fromGateway($issued)->stage);
 
