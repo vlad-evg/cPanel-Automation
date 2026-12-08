@@ -173,6 +173,23 @@ final class EnrollRequest
         ];
     }
 
+    /**
+     * The same request with these names proven by a DNS record. Only when the customer left the method to the
+     * plugin; a method the customer chose is never changed behind their back.
+     *
+     * @param string[] $names
+     */
+    public function withDns(array $names): self
+    {
+        if ($this->proof !== self::PROOF_AUTO) {
+            return $this;
+        }
+        $known = $this->names();
+
+        return new self($this->commonName, $this->extraNames, $this->keyType, $this->proof, $this->contact,
+            array_values(array_unique(array_merge($this->dnsOnly, array_values(array_intersect($names, $known))))));
+    }
+
     /** The method the Gateway is told for one name. */
     public function methodFor(string $name): string
     {

@@ -20,6 +20,7 @@ use SslPlugin\Order\InstallException;
 use SslPlugin\Order\Installer;
 use SslPlugin\Order\ReissueException;
 use SslPlugin\Order\Reissuer;
+use SslPlugin\Order\PreFlight;
 use SslPlugin\Order\Prover;
 use SslPlugin\Order\RedeemException;
 use SslPlugin\Order\Redeemer;
@@ -64,6 +65,8 @@ final class App
         private readonly Panel $panel,
         /** reads a web address, null when it cannot tell; used to see whether a validation file is visible */
         private readonly ?\Closure $fetch = null,
+        /** DNS records of a name (tests); the checks before an order run only where the page can look outside ($fetch) */
+        private readonly ?\Closure $lookup = null,
     ) {
     }
 
@@ -260,6 +263,19 @@ final class App
         }
         try {
             $request = EnrollRequest::fromForm($post, $domains, $record->san);
+            // look at the names the way the certificate authority will, before anything is sent
+            $notes = [];
+            if ($this->fetch !== null) {
+                $check = (new PreFlight($domains, $this->panel->proofFiles(), $this->panel->proofZones(), $this->fetch, $this->lookup))->check($request);
+                if ($check['warnings'] !== [] && ($post['anyway'] ?? '') !== '1') {
+                    $state['warnings'] = $check['warnings'];
+                    $state['notes']    = $check['notes'];
+
+                    return $this->view->render('cpanel/configure', $state);
+                }
+                $request = $request->withDns($check['dns']);
+                $notes   = $check['notes'];
+            }
             $this->enroller()->enroll($id, $request);
             // set up for a website that already has a certificate from an earlier order: it renews that one
             Renewal::linkByName($this->store, $id);
@@ -277,7 +293,9 @@ final class App
             return $this->view->render('cpanel/configure', $state);
         }
 
-        return $this->show('GET', $id, [], ['title' => 'Order placed', 'text' => 'The certificate authority now checks that the domain is yours.', 'tone' => 'success']);
+        $told = implode(' ', array_map(static fn (array $n): string => $n['text'], $notes));
+
+        return $this->show('GET', $id, [], ['title' => 'Order placed', 'text' => trim('The certificate authority now checks that the domain is yours. ' . $told), 'tone' => 'success']);
     }
 
     /**

@@ -20,9 +20,9 @@ final class CpanelApp
 
     private readonly App $app;
 
-    public function __construct(AccountStore $store, Client $client, Config $config, FormGuard $guard, View $view, Uapi $uapi, ?\Closure $fetch = null)
+    public function __construct(AccountStore $store, Client $client, Config $config, FormGuard $guard, View $view, Uapi $uapi, ?\Closure $fetch = null, ?\Closure $lookup = null)
     {
-        $this->app = new App($store, $client, $config, $guard, $view, new CpanelPanel($uapi, dirname($store->directory())), $fetch);
+        $this->app = new App($store, $client, $config, $guard, $view, new CpanelPanel($uapi, dirname($store->directory())), $fetch, $lookup);
         $this->app->offersDownloads = true; // index.live.php sends the file instead of a page
     }
 

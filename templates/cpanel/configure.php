@@ -13,6 +13,8 @@
  * @var string[] $keyTypes
  * @var string $renewing  main name of the certificate this order renews, '' for a first order
  * @var array<string,int>|null $san  extra names the order includes {single, wildcard}; null = not known
+ * @var array<int,array{name:string,text:string}> $warnings  found before sending: the customer confirms or changes the form
+ * @var array<int,array{name:string,text:string}> $notes     found before sending, only told
  */
 $val     = static fn (string $key): string => is_string($values[$key] ?? null) ? $values[$key] : '';
 $chosen  = $val('domain') !== '' ? $val('domain') : ($domains[0]['name'] ?? '');
@@ -51,6 +53,22 @@ $tooMany  = $extras !== null && count($more) > $extras && !isset($errors['more']
 
 <?php if ($tooMany): ?>
 <?= $this->part('notice', ['tone' => 'warning', 'title' => 'Fewer extra names in this order', 'text' => ($extras === 0 ? 'This order protects one domain' : 'This order includes ' . $extras . ' extra name' . ($extras === 1 ? '' : 's')) . ', the current certificate has ' . count($more) . '. Please untick the names you no longer need under More options.']) ?>
+<?php endif; ?>
+
+<?php if (($warnings ?? []) !== []): ?>
+<div class="sp-notice sp-notice--warning" role="alert">
+        <p class="sp-notice__title">Nothing was sent yet: please check first</p>
+        <p class="sp-notice__text">We looked at your domain the way the certificate authority will. The order would probably get stuck:</p>
+        <ul class="sp-bullets">
+<?php foreach ($warnings as $w): ?>
+            <li><?= $e($w['text']) ?></li>
+<?php endforeach; ?>
+<?php foreach (($notes ?? []) as $n): ?>
+            <li class="sp-muted"><?= $e($n['text']) ?></li>
+<?php endforeach; ?>
+        </ul>
+        <p class="sp-notice__text">Fix it and send the form again, or tick &ldquo;Place the order anyway&rdquo; below.</p>
+</div>
 <?php endif; ?>
 
 <?php if ($domains === []): ?>
@@ -189,6 +207,12 @@ $tooMany  = $extras !== null && count($more) > $extras && !isset($errors['more']
         </div>
     </details>
 
+<?php if (($warnings ?? []) !== []): ?>
+    <label class="sp-check">
+        <input type="checkbox" name="anyway" value="1">
+        <span>Place the order anyway: I know about the points above</span>
+    </label>
+<?php endif; ?>
     <div class="sp-form__actions">
         <button class="sp-btn sp-btn--primary" type="submit">Issue certificate</button>
         <a class="sp-btn" href="<?= $e($self . '?page=view&id=' . rawurlencode($id)) ?>">Back</a>

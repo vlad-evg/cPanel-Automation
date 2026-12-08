@@ -477,6 +477,16 @@
     margin-top: 10px;
 }
 
+.sp .sp-bullets {
+    margin: 6px 0 6px 18px;
+    padding: 0;
+    list-style: disc;
+}
+
+.sp .sp-bullets li {
+    margin: 2px 0;
+}
+
 .sp-notice--success {
     border-color: var(--sp-success);
     background: var(--sp-success-soft);
