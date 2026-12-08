@@ -29,6 +29,8 @@ final class EnrollRequest
         public readonly string $keyType,
         public readonly string $proof,
         public readonly array $contact,
+        /** @var string[] names no validation file can be served for (the panel says so): always a DNS record */
+        private readonly array $dnsOnly = [],
     ) {
     }
 
@@ -114,7 +116,9 @@ final class EnrollRequest
             throw new EnrollInputException($errors);
         }
 
-        return new self($common, $extra, $keyType, $proof, $contact);
+        $dnsOnly = method_exists($domains, 'provenByDnsOnly') ? array_values(array_filter($extra, static fn (string $n): bool => $domains->provenByDnsOnly($n))) : [];
+
+        return new self($common, $extra, $keyType, $proof, $contact, $dnsOnly);
     }
 
     /**
@@ -172,7 +176,7 @@ final class EnrollRequest
     /** The method the Gateway is told for one name. */
     public function methodFor(string $name): string
     {
-        if ($this->proof === self::PROOF_DNS || str_starts_with($name, '*.')) {
+        if ($this->proof === self::PROOF_DNS || str_starts_with($name, '*.') || in_array($name, $this->dnsOnly, true)) {
             return self::PROOF_DNS;
         }
 

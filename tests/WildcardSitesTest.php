@@ -39,7 +39,7 @@ $other = $pair('shop.example.tld', 'shop');
 
 /** cPanel with the given websites; $served = website => certificate it has now ('' = none) */
 $cpanel = static function (array $served) use ($wild, $other): FakeUapi {
-    $state = new ArrayObject(['served' => $served, 'installs' => []]);
+    $state = new ArrayObject(['served' => $served, 'installs' => [], 'wild' => $wild['cert']]);
     $rows  = [];
     foreach (array_keys($served) as $i => $name) {
         $rows[] = ['domain' => $name, 'type' => $i === 0 ? 'main_domain' : 'sub_domain', 'documentroot' => '/home/a/' . $name];
@@ -120,5 +120,41 @@ return [
         $on = $done['record']->installed['sites'];
         sort($on);
         same(['blog.example.tld', 'example.tld', 'shop.example.tld'], $on);
+    },
+    'a name that only belongs to a website does not put the certificate on a website it does not name' => static function () use ($home, $cpanel, $record, $installer): void {
+        $dir   = $home();
+        $uapi  = $cpanel(['example.tld' => '', 'other.tld' => '']);
+        $inner = new AccountDomains($uapi);
+        // a panel where alias.tld is an alias of other.tld: the certificate (*.example.tld, example.tld) would name neither
+        $domains = new class ($inner) implements \SslPlugin\Panel\Domains {
+            public function __construct(private \SslPlugin\Panel\Domains $inner)
+            {
+            }
+
+            public function all(): array
+            {
+                return $this->inner->all();
+            }
+
+            public function names(): array
+            {
+                return $this->inner->names();
+            }
+
+            public function owner(string $certificateName): ?array
+            {
+                return $certificateName === 'example.tld' ? $this->inner->owner('other.tld') : $this->inner->owner($certificateName);
+            }
+
+            public function contactEmail(): string
+            {
+                return '';
+            }
+        };
+        $files  = new HttpResponse(200, (string)json_encode(['files' => [['name' => 'cert.crt', 'content' => (string)$uapi->state['wild']]]]));
+        $client = new Client(new FakeTransport($files), new Environment(Environment::SANDBOX));
+        $done   = (new Installer($client, new AccountStore($dir, 's'), new KeyService($uapi), $domains, new SiteCertificates($uapi)))->install($record($dir));
+        same(['example.tld'], array_keys($done['sites']), 'other.tld is not named on the certificate, so it is left alone');
+        same('', $uapi->state['served']['other.tld']);
     },
 ];

@@ -211,14 +211,29 @@ final class Installer
      *
      * @return string[]
      */
+    /** @param string[] $names the names on a certificate */
+    private static function covers(array $names, string $host): bool
+    {
+        $dot = strpos($host, '.');
+
+        return in_array($host, $names, true) || ($dot !== false && in_array('*' . substr($host, $dot), $names, true));
+    }
+
     private function targets(CertBundle $bundle, Record $record): array
     {
         $sites = [];
         foreach ($bundle->names as $name) {
             $owner = $this->domains->owner($name);
-            if ($owner !== null && !in_array($owner['name'], $sites, true)) {
-                $sites[] = $owner['name'];
+            if ($owner === null || in_array($owner['name'], $sites, true)) {
+                continue;
             }
+            // A name that only belongs to a website (an alias, a mail name) does not put the certificate on that
+            // website: the certificate must also carry the website's own name, or visitors would get a warning.
+            $site = $owner['name'];
+            if (!in_array($name, [$site, 'www.' . $site, '*.' . $site], true) && !self::covers($bundle->names, $site)) {
+                continue;
+            }
+            $sites[] = $site;
         }
         if ($sites === []) {
             throw new InstallException('None of the names on this certificate is a website of this account.');
