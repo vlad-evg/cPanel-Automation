@@ -314,15 +314,32 @@ final class App
                 ? ['title' => 'Nothing was started', 'text' => 'This certificate cannot be replaced right now. It may already be on its way.', 'tone' => 'warning']
                 : null);
         }
-        $from  = Reissuer::dueFrom($record);
-        $state = [
+        $from     = Reissuer::dueFrom($record);
+        $takeover = $record->foreign !== null || $record->manage === 'elsewhere';
+        $names    = array_values(array_map('strval', $record->names));
+        $main     = (string)($names[0] ?? '');
+        $current  = array_slice(Reissuer::ordered($names, strtolower((string)($record->installed['names'][0] ?? $main))), 1);
+        $san      = $record->san;
+        // names can change only within what the order includes, so only when that is known
+        $offer    = !$takeover && $main !== '' && $san !== null && ((int)($san['single'] ?? 0) > 0 || (int)($san['wildcard'] ?? 0) > 0 || $current !== []);
+        $domains  = $offer ? $this->panel->domains() : null;
+        $state    = [
             'id'         => $id,
-            'title'      => (string)($record->names[0] ?? ''),
-            'names'      => array_values(array_map('strval', $record->names)),
+            'title'      => $main,
+            'names'      => $names,
             'installed'  => $record->installed,
             'renewsFrom' => $from > time() ? View::date($from) : '',
-            'takeover'   => $record->foreign !== null || $record->manage === 'elsewhere',
+            'takeover'   => $takeover,
             'error'      => null,
+            'offerNames' => $offer,
+            'main'       => $main,
+            'san'        => $san,
+            'current'    => $current,
+            'more'       => $current,
+            'choices'    => $domains === null ? [] : $this->nameChoices($domains, $main, $current),
+            'errors'     => [],
+            'warnings'   => [],
+            'notes'      => [],
         ];
         if (strtoupper($method) !== 'POST') {
             return $this->view->render('cpanel/reissue', $state);
@@ -332,13 +349,49 @@ final class App
 
             return $this->view->render('cpanel/reissue', $state);
         }
+        // the names the customer wants afterwards; null = no change
+        $extra = null;
+        $dns   = [];
+        $notes = [];
+        if ($domains !== null && ($post['names_shown'] ?? '') === '1') {
+            $state['more'] = array_values(array_filter(array_map(static fn ($n): string => is_string($n) ? strtolower(trim($n)) : '', (array)($post['more'] ?? [])), static fn (string $n): bool => $n !== ''));
+            try {
+                $picked = EnrollRequest::pickExtras((array)($post['more'] ?? []), $main,
+                    static fn (string $n): bool => in_array($n, $current, true) || $domains->owner($n) !== null, $san);
+            } catch (EnrollInputException $e) {
+                $state['errors'] = $e->errors;
+
+                return $this->view->render('cpanel/reissue', $state);
+            }
+            if (array_diff($picked, $current) !== [] || array_diff($current, $picked) !== []) {
+                $extra = $picked;
+            }
+        }
         if (($post['confirm'] ?? '') !== '1') {
             $state['error'] = ['title' => 'Please tick the box to confirm', 'text' => 'Nothing was started.', 'code' => ''];
 
             return $this->view->render('cpanel/reissue', $state);
         }
+        if ($extra !== null) {
+            $added = array_values(array_diff($extra, $current));
+            $dns   = method_exists($domains, 'provenByDnsOnly') ? array_values(array_filter($added, static fn (string $n): bool => $domains->provenByDnsOnly($n))) : [];
+            if ($added !== [] && $this->fetch !== null) {
+                // the new names are looked at the way the certificate authority will, before anything is sent
+                $check = (new PreFlight($domains, $this->panel->proofFiles(), $this->panel->proofZones(), $this->fetch, $this->lookup))
+                    ->check(EnrollRequest::forNames($main, $added, $dns));
+                $mine  = static fn (array $list): array => array_values(array_filter($list, static fn (array $w): bool => in_array($w['name'], $added, true)));
+                if ($mine($check['warnings']) !== [] && ($post['anyway'] ?? '') !== '1') {
+                    $state['warnings'] = $mine($check['warnings']);
+                    $state['notes']    = $mine($check['notes']);
+
+                    return $this->view->render('cpanel/reissue', $state);
+                }
+                $dns   = array_values(array_unique(array_merge($dns, array_intersect($check['dns'], $added))));
+                $notes = $mine($check['notes']);
+            }
+        }
         try {
-            $this->reissuer()->reissue($id);
+            $this->reissuer()->reissue($id, $extra, $dns);
         } catch (ReissueException $e) {
             if ($e->open) {
                 return $this->show('GET', $id, [], ['title' => 'We are not sure the request arrived', 'text' => $e->getMessage(), 'tone' => 'warning', 'code' => $e->reference]);
@@ -348,7 +401,26 @@ final class App
             return $this->view->render('cpanel/reissue', $state);
         }
 
-        return $this->show('GET', $id, [], ['title' => 'A new certificate was requested', 'text' => 'Your website keeps using the current one until the new one is ready. That usually takes a few minutes.', 'tone' => 'success']);
+        $told = implode(' ', array_map(static fn (array $n): string => $n['text'], $notes));
+
+        return $this->show('GET', $id, [], ['title' => 'A new certificate was requested', 'text' => trim('Your website keeps using the current one until the new one is ready. That usually takes a few minutes. ' . $told), 'tone' => 'success']);
+    }
+
+    /**
+     * The names a replacement may add or keep: the account's websites and the names that belong to one (where the
+     * panel has them), plus the extra names on the certificate now, even when they are no longer on this account.
+     *
+     * @param string[] $current
+     * @return string[]
+     */
+    private function nameChoices(\SslPlugin\Panel\Domains $domains, string $main, array $current): array
+    {
+        $all = array_map(static fn (array $d): string => strtolower((string)($d['name'] ?? '')), $domains->all());
+        if (method_exists($domains, 'extraNames')) {
+            $all = array_merge($all, array_map('strtolower', array_map('strval', $domains->extraNames())));
+        }
+
+        return array_values(array_filter(array_unique(array_merge($current, $all)), static fn (string $n): bool => $n !== '' && $n !== $main));
     }
 
     /**

@@ -109,9 +109,11 @@ final class Reissuer
     /**
      * Starts a replacement. Returns the record once the request is with the certificate authority.
      *
+     * @param string[]|null $extra the extra names the new certificate gets (the main name stays); null = the same names as now
+     * @param string[] $dns names to prove with a DNS record (names new to the certificate; the others keep their method)
      * @throws ReissueException when it could not be started (message for the customer; failures are counted in the record)
      */
-    public function reissue(string $recordId): Record
+    public function reissue(string $recordId, ?array $extra = null, array $dns = []): Record
     {
         $trace  = TraceId::current();
         $record = $this->store->read()->get($recordId);
@@ -150,12 +152,17 @@ final class Reissuer
         }
         $names = self::ordered($names, strtolower((string)($record->installed['names'][0] ?? '')));
         $keyType = in_array($record->keyType, KeyTypes::ALL, true) ? $record->keyType : KeyTypes::DEFAULT;
+        // the names afterwards: the main name never changes, the extra names are the customer's new choice
+        $current = array_slice($names, 1);
+        $wanted  = $extra === null ? $current : array_values(array_diff(array_unique(array_map('strtolower', $extra)), [$names[0]]));
+        $changed = $extra !== null && (array_diff($wanted, $current) !== [] || array_diff($current, $wanted) !== []);
+        $after   = array_merge([$names[0]], $wanted);
 
-        $this->change($recordId, static function (Record $r) use ($trace, $names, $keyType): void {
+        $this->change($recordId, static function (Record $r) use ($trace, $after, $keyType): void {
             if ($r->operation !== null && time() - (int)($r->operation['started_at'] ?? 0) < self::RUNNING_FOR) {
                 throw new ReissueException('This certificate is being worked on right now. Please try again in a few minutes.');
             }
-            $r->begin(self::OPERATION, $trace, ['names' => $names, 'key_type' => $keyType]);
+            $r->begin(self::OPERATION, $trace, ['names' => $after, 'key_type' => $keyType]);
             $r->reissueTriedAt = time();
         });
 
@@ -171,16 +178,27 @@ final class Reissuer
             throw $this->fail($recordId, new ReissueException(PanelName::get() . ' could not create the private key for the new certificate. ' . $e->getMessage(), PanelName::tag() . ' · ' . $trace));
         }
 
-        // 2. the request. The names: what is on the certificate now and the full list afterwards (the same here).
-        $others = [];
-        foreach (array_slice($names, 1) as $name) {
-            $others[] = ['name' => $name, 'validation_method' => self::method($before->domain($name), $name)];
+        // 2. the request. The names: what is on the certificate now and the full list afterwards. A name new to
+        //    the certificate is proven with a file, or a DNS record where asked (and always for a wildcard).
+        $methodOf = static function (string $name) use ($before, $current, $dns): string {
+            if ($name !== '' && !in_array($name, $current, true) && $before->domain($name) === null) {
+                return str_starts_with($name, '*.') || in_array($name, $dns, true) ? DomainState::METHOD_DNS : DomainState::METHOD_HTTP;
+            }
+
+            return self::method($before->domain($name), $name);
+        };
+        $existing = $submitted = [];
+        foreach ($current as $name) {
+            $existing[] = ['name' => $name, 'validation_method' => self::method($before->domain($name), $name)];
+        }
+        foreach ($wanted as $name) {
+            $submitted[] = ['name' => $name, 'validation_method' => $methodOf($name)];
         }
         $body = [
             'csr'                         => $csr,
             'common_name'                 => ['name' => $names[0], 'validation_method' => self::method($before->domain($names[0]), $names[0])],
-            'existing_alternative_names'  => $others,
-            'submitted_alternative_names' => $others,
+            'existing_alternative_names'  => $existing,
+            'submitted_alternative_names' => $submitted,
         ];
         try {
             $this->client->reissue($token, $body);
@@ -201,12 +219,18 @@ final class Reissuer
         }
 
         // 3. placed: from now on the new key is the one the order's next certificate belongs to
-        $after  = $this->look($token);
-        $record = $this->change($recordId, static function (Record $r) use ($key, $after): void {
+        $look   = $this->look($token);
+        $record = $this->change($recordId, static function (Record $r) use ($key, $look, $changed, $after, $wanted): void {
             self::adopt($r, (string)$key['id'], (string)$key['type']);
+            if ($changed) {
+                $r->names = $after;
+                if (is_array($r->choices)) {
+                    $r->choices['more'] = $wanted; // a later renewal form starts from the new names
+                }
+            }
             // right after the request the Gateway may show the order without its names for a moment
-            if ($after !== null && $after->stage !== Snapshot::STAGE_NEW) {
-                Redeemer::apply($r, $after);
+            if ($look !== null && $look->stage !== Snapshot::STAGE_NEW) {
+                Redeemer::apply($r, $look);
             } else {
                 $r->stage        = Snapshot::STAGE_PENDING;
                 $r->vendorStatus = 'reissuepending';

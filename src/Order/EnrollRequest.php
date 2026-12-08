@@ -57,28 +57,10 @@ final class EnrollRequest
         // No "www." name is added here: single-name products include it on their own, and sending it as an
         // extra name makes the certificate authority refuse the whole order (seen on the sandbox, 2026-12-05).
         $extra = [];
-        foreach ((array)($form['more'] ?? []) as $name) {
-            $name = is_string($name) ? strtolower(trim($name)) : '';
-            if ($name === '' || $name === $common) {
-                continue;
-            }
-            if ($domains->owner($name) === null) {
-                $errors['more'] = 'One of the extra names is not a domain of this account.';
-                break;
-            }
-            $extra[] = $name;
-        }
         try {
-            $extra = $extra === [] ? [] : array_values(array_diff(Names::clean($extra), [$common]));
-        } catch (\InvalidArgumentException $e) {
-            $errors['more'] = $e->getMessage();
-        }
-
-        if (!isset($errors['more']) && $san !== null) {
-            $problem = self::overLimit($extra, $san);
-            if ($problem !== '') {
-                $errors['more'] = $problem;
-            }
+            $extra = self::pickExtras((array)($form['more'] ?? []), $common, static fn (string $n): bool => $domains->owner($n) !== null, $san);
+        } catch (EnrollInputException $e) {
+            $errors += $e->errors;
         }
 
         $keyType = $text('key_type') !== '' ? $text('key_type') : KeyTypes::DEFAULT;
@@ -119,6 +101,55 @@ final class EnrollRequest
         $dnsOnly = method_exists($domains, 'provenByDnsOnly') ? array_values(array_filter($extra, static fn (string $n): bool => $domains->provenByDnsOnly($n))) : [];
 
         return new self($common, $extra, $keyType, $proof, $contact, $dnsOnly);
+    }
+
+    /**
+     * The extra names ticked on a form: cleaned, without the main name, each one allowed, within the order's limits.
+     *
+     * @param array<int|string,mixed> $raw the posted list
+     * @param \Closure(string):bool $allowed may this name be on the certificate
+     * @param array<string,int>|null $san extra names the order includes; null = not known, not checked
+     * @return string[]
+     * @throws EnrollInputException with the message on the field "more"
+     */
+    public static function pickExtras(array $raw, string $common, \Closure $allowed, ?array $san): array
+    {
+        $extra = [];
+        foreach ($raw as $name) {
+            $name = is_string($name) ? strtolower(trim($name)) : '';
+            if ($name === '' || $name === $common) {
+                continue;
+            }
+            if (!$allowed($name)) {
+                throw new EnrollInputException(['more' => 'One of the extra names is not a domain of this account.']);
+            }
+            $extra[] = $name;
+        }
+        try {
+            $extra = $extra === [] ? [] : array_values(array_diff(Names::clean($extra), [$common]));
+        } catch (\InvalidArgumentException $e) {
+            throw new EnrollInputException(['more' => $e->getMessage()]);
+        }
+        if ($san !== null) {
+            $problem = self::overLimit($extra, $san);
+            if ($problem !== '') {
+                throw new EnrollInputException(['more' => $problem]);
+            }
+        }
+
+        return $extra;
+    }
+
+    /**
+     * A request that only names the certificate, for the checks before a replacement with other names: the plugin
+     * picks the proof, nothing else is set.
+     *
+     * @param string[] $extra
+     * @param string[] $dnsOnly
+     */
+    public static function forNames(string $common, array $extra, array $dnsOnly = []): self
+    {
+        return new self($common, array_values($extra), KeyTypes::DEFAULT, self::PROOF_AUTO, ['first_name' => '', 'last_name' => '', 'email' => '', 'phone' => ''], array_values($dnsOnly));
     }
 
     /**
