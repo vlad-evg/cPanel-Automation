@@ -117,7 +117,7 @@ $single     = (int)(($san ?? [])['single'] ?? 0);
 <?php endforeach; ?>
             </ul>
 <?php endif; ?>
-            <p class="sp-help">A name you add is proven before the new certificate is issued. A website whose name you remove keeps the current certificate until that one ends; it is no longer replaced from here.</p>
+            <p class="sp-help">A name you add is proven before the new certificate is issued. A website whose name you remove gets a free certificate from cPanel (AutoSSL) once the new one is installed, where your account has it; otherwise it keeps the current certificate until that one ends.</p>
         </div>
     </div>
 <?php endif; ?>

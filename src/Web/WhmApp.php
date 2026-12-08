@@ -30,6 +30,7 @@ final class WhmApp
         private readonly string $settingsFile = Config::FILE,
         private readonly string $indexFile = Index::FILE,
         private readonly string $cronFile = '/etc/cron.d/sslplugin',
+        private readonly string $autosslFile = '/var/cpanel/autossl.json',
     ) {
     }
 
@@ -65,8 +66,17 @@ final class WhmApp
             'writtenAt' => $overview->writtenAt,
             'scheduled' => is_file($this->cronFile),
             'sandbox'   => Settings::current($this->settingsFile)['environment'] === 'sandbox',
+            'autosslReplaces' => self::autosslReplaces($this->autosslFile),
             'version'   => Version::current(),
         ]);
+    }
+
+    /** True when the server lets AutoSSL replace certificates it did not issue (WHM: Manage AutoSSL, Options). */
+    public static function autosslReplaces(string $file): bool
+    {
+        $data = is_file($file) ? json_decode((string)@file_get_contents($file), true) : null;
+
+        return is_array($data) && !empty($data['metadata']['clobber_externally_signed']) && ($data['provider'] ?? '') !== '';
     }
 
     /**

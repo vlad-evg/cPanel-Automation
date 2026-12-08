@@ -51,6 +51,9 @@ $ago = static function (int $time): string {
 <?php elseif ($writtenAt > 0 && time() - $writtenAt > 3600): ?>
 <?= $this->part('notice', ['tone' => 'warning', 'title' => 'The scheduler has not run for over an hour', 'text' => 'Last run: ' . gmdate('j M Y, H:i', $writtenAt) . ' UTC. Check that cron is running on this server.']) ?>
 <?php endif; ?>
+<?php if ($autosslReplaces ?? false): ?>
+<?= $this->part('notice', ['tone' => 'info', 'title' => 'AutoSSL may replace certificates it did not issue', 'text' => 'The AutoSSL option "Allow AutoSSL to replace invalid or expiring non-AutoSSL certificates" is on. This module replaces its certificates well before they end, so AutoSSL only steps in when one is broken or in its last 3 days, for example after an order ended. Nothing to do; switch the option off under Manage AutoSSL, Options, if AutoSSL should leave them alone completely.']) ?>
+<?php endif; ?>
 
 <div class="sp-stats">
     <div class="sp-stat"><span class="sp-stat__n"><?= (int)$counts['certificates'] ?></span><span class="sp-stat__l">Certificates on <?= (int)$counts['accounts'] ?> <?= $counts['accounts'] === 1 ? 'account' : 'accounts' ?></span></div>

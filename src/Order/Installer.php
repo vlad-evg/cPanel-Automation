@@ -97,6 +97,9 @@ final class Installer
             throw $this->fail($recordId, new InstallException($e->getMessage(), PanelName::tag() . ' · ' . $trace));
         }
 
+        $before  = $record->installed;
+        $targets = $sites;
+
         // A website that another certificate of this account took over stays with that one: an order that was
         // installed before never puts itself back over it. Only an order's very first install takes a website over.
         $held  = $record->installed !== null ? $this->heldByOthers($record, $sites, $bundle->fingerprint) : [];
@@ -161,6 +164,8 @@ final class Installer
 
         // whatever this account had on these websites before is no longer in use there
         $this->displace($record, $done);
+        // a website the new certificate no longer names (a name was removed on a replacement) is given back
+        $this->handBack($before, $targets, $bundle->fingerprint);
         // the first certificate of a renewal is in place: the order it renews steps back
         Renewal::retire($this->store, $record);
 
@@ -419,6 +424,27 @@ final class Installer
                 $data->put($other);
             }
         });
+    }
+
+    /**
+     * The websites the previous certificate of this order was on and the new one does not name: where the panel can
+     * give a website its own free certificate (cPanel's AutoSSL), the previous certificate is taken off and that is
+     * asked for. Otherwise, or when the website serves something else by now, it is left as it is.
+     *
+     * @param array<string,mixed>|null $before what was installed before
+     * @param string[] $targets the websites the new certificate belongs on
+     */
+    private function handBack(?array $before, array $targets, string $fingerprint): void
+    {
+        $old = (string)($before['fingerprint'] ?? '');
+        if ($old === '' || $old === $fingerprint || !method_exists($this->sites, 'handBack')) {
+            return;
+        }
+        foreach (array_diff((array)($before['sites'] ?? []), $targets) as $site) {
+            if (is_string($site) && $site !== '' && $this->sites->fingerprint($site) === $old) {
+                $this->sites->handBack($site);
+            }
+        }
     }
 
     private function fail(string $recordId, InstallException $e): InstallException

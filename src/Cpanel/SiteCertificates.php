@@ -67,6 +67,44 @@ final class SiteCertificates implements \SslPlugin\Panel\Sites
     }
 
     /**
+     * Gives the website back to cPanel's own free certificates (AutoSSL): only when the account has AutoSSL and the
+     * website is not excluded from it. The installed certificate is taken off and an AutoSSL run is started; if that
+     * run cannot be started, the certificate is put back at once. True when the website was handed over.
+     */
+    public function handBack(string $domain): bool
+    {
+        try {
+            $this->uapi->call('Features', 'has_feature', ['name' => 'autossl']);
+            $excluded = $this->uapi->call('SSL', 'get_autossl_excluded_domains');
+        } catch (UapiException $e) {
+            return false; // no AutoSSL for this account: keep what is there
+        }
+        foreach (is_array($excluded) ? $excluded : [] as $row) {
+            if (is_array($row) && strtolower((string)($row['excluded_domain'] ?? '')) === strtolower($domain)) {
+                return false;
+            }
+        }
+        $previous = $this->current($domain);
+        if ($previous === null) {
+            return false;
+        }
+        try {
+            $this->uapi->call('SSL', 'delete_ssl', ['domain' => $domain]);
+        } catch (UapiException $e) {
+            return false;
+        }
+        try {
+            $this->uapi->call('SSL', 'start_autossl_check');
+        } catch (UapiException $e) {
+            $this->restore($domain, $previous);
+
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
      * Puts back what current() returned earlier.
      *
      * @param array{fingerprint:string,certificate:string,key:string,chain:string} $previous
