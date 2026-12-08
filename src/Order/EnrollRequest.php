@@ -33,9 +33,10 @@ final class EnrollRequest
 
     /**
      * @param array<string,mixed> $form the posted fields
+     * @param array<string,int>|null $san extra names the order includes {single, wildcard}; null = not known, not checked
      * @throws EnrollInputException with a message per wrong field
      */
-    public static function fromForm(array $form, AccountDomains $domains): self
+    public static function fromForm(array $form, AccountDomains $domains, ?array $san = null): self
     {
         $text   = static fn (string $key): string => is_string($form[$key] ?? null) ? trim($form[$key]) : '';
         $errors = [];
@@ -68,6 +69,13 @@ final class EnrollRequest
             $extra = $extra === [] ? [] : array_values(array_diff(KeyService::cleanNames($extra), [$common]));
         } catch (\InvalidArgumentException $e) {
             $errors['more'] = $e->getMessage();
+        }
+
+        if (!isset($errors['more']) && $san !== null) {
+            $problem = self::overLimit($extra, $san);
+            if ($problem !== '') {
+                $errors['more'] = $problem;
+            }
         }
 
         $keyType = $text('key_type') !== '' ? $text('key_type') : KeyService::DEFAULT_TYPE;
@@ -106,6 +114,37 @@ final class EnrollRequest
         }
 
         return new self($common, $extra, $keyType, $proof, $contact);
+    }
+
+    /**
+     * Why these extra names do not fit the order, '' when they do. Checked here so the customer gets a clear answer
+     * on the form instead of the certificate authority refusing the whole order.
+     *
+     * @param string[] $extra
+     * @param array<string,int> $san
+     */
+    public static function overLimit(array $extra, array $san): string
+    {
+        $single   = (int)($san['single'] ?? 0);
+        $wildcard = (int)($san['wildcard'] ?? 0);
+        $wild     = count(array_filter($extra, static fn (string $n): bool => str_starts_with($n, '*.')));
+        $plain    = count($extra) - $wild;
+        if ($single === 0 && $wildcard === 0 && $extra !== []) {
+            return 'Your certificate protects one domain (its www. address is included). Extra names are not part of this order.';
+        }
+        if ($plain > $single) {
+            return 'Your certificate includes ' . self::count($single, 'extra name') . '. Please choose no more than ' . $single . '.';
+        }
+        if ($wild > $wildcard) {
+            return 'Your certificate includes ' . self::count($wildcard, 'extra wildcard name') . '.';
+        }
+
+        return '';
+    }
+
+    public static function count(int $n, string $what): string
+    {
+        return $n . ' ' . $what . ($n === 1 ? '' : 's');
     }
 
     /** @return string[] the main name first */

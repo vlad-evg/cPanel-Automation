@@ -90,6 +90,8 @@ final class Record
      * @var array<string,mixed>|null
      */
     public ?array $choices = null;
+    /** extra names the order includes, as the Gateway last said: {single, wildcard}; null = not known (older records) @var array<string,int>|null */
+    public ?array $san = null;
 
     /** since when the order has been waiting at the certificate authority (0 = it is not waiting) */
     public int $pendingSince = 0;
@@ -115,7 +117,7 @@ final class Record
         'proofs' => 'proofs', 'rechecked_at' => 'recheckedAt', 'install_tried_at' => 'installTriedAt',
         'reissue_tried_at' => 'reissueTriedAt', 'reissue_failures' => 'reissueFailures',
         'unseen_since' => 'unseenSince', 'files_seen_at' => 'filesSeenAt', 'foreign' => 'foreign', 'manage' => 'manage',
-        'order_ends_at' => 'orderEndsAt', 'renews' => 'renews', 'replaced_by' => 'replacedBy', 'choices' => 'choices',
+        'order_ends_at' => 'orderEndsAt', 'renews' => 'renews', 'replaced_by' => 'replacedBy', 'choices' => 'choices', 'san' => 'san',
         'pending_since' => 'pendingSince', 'problem_since' => 'problemSince', 'alerts' => 'alerts',
         'created_at' => 'createdAt', 'updated_at' => 'updatedAt', 'checked_at' => 'checkedAt', 'last_error' => 'lastError',
     ];

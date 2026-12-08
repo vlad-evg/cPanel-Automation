@@ -77,6 +77,9 @@ final class Redeemer
         if ($snapshot->orderRef !== '') {
             $record->orderRef = $snapshot->orderRef;
         }
+        if ($snapshot->san !== null) {
+            $record->san = $snapshot->san;
+        }
         if ($snapshot->domains !== []) {
             // the Gateway may list an automatically added "www." name first; the name the order was made for stays first
             $main          = (string)($record->names[0] ?? '');

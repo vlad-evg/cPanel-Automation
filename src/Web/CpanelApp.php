@@ -238,6 +238,7 @@ final class CpanelApp
             'error'   => null,
             'keyTypes' => KeyService::TYPES,
             'renewing' => '',
+            'san'      => $record->san,
         ];
         // a renewal starts from the settings of the certificate it renews
         $old = $record->renews !== '' ? $this->store->read()->get($record->renews) : null;
@@ -261,7 +262,7 @@ final class CpanelApp
             return $this->view->render('cpanel/configure', $state);
         }
         try {
-            $request = EnrollRequest::fromForm($post, $domains);
+            $request = EnrollRequest::fromForm($post, $domains, $record->san);
             $this->enroller()->enroll($id, $request);
             // set up for a website that already has a certificate from an earlier order: it renews that one
             Renewal::linkByName($this->store, $id);
