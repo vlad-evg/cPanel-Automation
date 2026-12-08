@@ -6,6 +6,7 @@ namespace SslPlugin\Order;
 
 use SslPlugin\Panel\Keys;
 use SslPlugin\Panel\PanelException;
+use SslPlugin\Panel\PanelName;
 use SslPlugin\Panel\Sites;
 use SslPlugin\Store\Record;
 
@@ -14,7 +15,7 @@ use SslPlugin\Store\Record;
  * gateway, Windows): certificate, intermediate certificates, both together, the private key, or all of it in one
  * password-protected PFX file built here.
  *
- * Everything is read from cPanel, where the certificate is installed: nothing is asked of the certificate service
+ * Everything is read from the panel, where the certificate is installed: nothing is asked of the certificate service
  * and nothing is kept by the plugin. Only the certificate the website really uses is handed out, and the key only
  * when it belongs to that certificate.
  */
@@ -57,7 +58,7 @@ final class Downloads
 
             case 'chain':
                 if ($pair['chain'] === '') {
-                    throw new DownloadException('cPanel has no intermediate certificates for this website.');
+                    throw new DownloadException(PanelName::get() . ' has no intermediate certificates for this website.');
                 }
 
                 return ['name' => $base . '.ca-bundle', 'type' => 'application/octet-stream', 'body' => $pair['chain'] . "\n"];
@@ -114,7 +115,7 @@ final class Downloads
             }
         }
         if ($key === '' || !@openssl_x509_check_private_key($pair['certificate'], $key)) {
-            throw new DownloadException('The private key of this certificate is not in cPanel, so this file cannot be made.');
+            throw new DownloadException('The private key of this certificate is not in ' . PanelName::get() . ', so this file cannot be made.');
         }
 
         return $key;
