@@ -612,7 +612,7 @@ final class App
             'installing'  => Installer::running($record),
             'reissuable'  => Reissuer::possible($record) && $snapshot !== null && $record->foreign === null && $record->manage !== 'elsewhere',
             'lastOne'     => Renewal::lastCertificate($record),
-            'downloadable' => $this->offersDownloads && $record->installed !== null && (string)($record->installed['fingerprint'] ?? '') !== '',
+            'downloadable' => $this->offersDownloads && !$retired && $record->installed !== null && (string)($record->installed['fingerprint'] ?? '') !== '',
             'foreign'     => $record->foreign !== null && $record->stage === Snapshot::STAGE_ISSUED,
             'elsewhere'   => $record->manage === 'elsewhere',
             'takeover'    => Reissuer::possible($record) && $snapshot !== null,
