@@ -27,6 +27,9 @@ final class Status
         if ($record->foreign !== null && $record->manage !== 'elsewhere') {
             return new self('Needs your decision', 'warning', 'A newer certificate was issued for this order somewhere else, with a private key this server does not have.');
         }
+        if ($record->away !== null && $record->installed !== null && ($record->installed['sites'] ?? []) === [] && $record->stage === Snapshot::STAGE_ISSUED) {
+            return new self('Not in use', 'warning', 'The website uses another certificate now. This one is kept here and is not put back by itself.');
+        }
         if ($record->lastError !== '') {
             return new self('Needs attention', 'warning', $record->lastError);
         }

@@ -474,6 +474,26 @@ final class App
         return new Enroller($this->client, $this->store, $this->panel->keys($this->config->brandName() !== '' ? $this->config->brandName() : 'SSL plugin'));
     }
 
+    /**
+     * What the panel wants the owner to know about the websites of this certificate (a panel feature that may
+     * replace it, for example). A panel that has nothing to say has no such method.
+     *
+     * @return array<int,array{title:string,text:string}>
+     */
+    private function hints(Record $record): array
+    {
+        $sites = $this->panel->sites();
+        $names = array_values(array_unique(array_merge(array_map('strval', (array)($record->installed['sites'] ?? [])), array_keys($record->away ?? []))));
+        if ($names === [] || !method_exists($sites, 'hints')) {
+            return [];
+        }
+        try {
+            return array_values(array_filter((array)$sites->hints($names), 'is_array'));
+        } catch (\Throwable $e) {
+            return [];
+        }
+    }
+
     private function installer(): Installer
     {
         return new Installer($this->client, $this->store, $this->panel->keys(), $this->panel->domains(), $this->panel->sites());
@@ -495,8 +515,9 @@ final class App
             return $this->list(['title' => 'That certificate is not on your list', 'text' => 'It may have been removed.', 'tone' => 'warning']);
         }
 
-        $ask     = false;
-        $install = false;
+        $ask      = false;
+        $install  = false;
+        $takeBack = strtoupper($method) === 'POST' && ($post['do'] ?? '') === 'takeback' && $this->guard->accepts('takeback:' . $id, $method, $post);
         $mode    = is_string($post['do'] ?? null) ? $post['do'] : '';
         if (strtoupper($method) === 'POST' && ($post['do'] ?? '') === 'check' && $this->guard->accepts('check:' . $id, $method, $post)) {
             $ask = true;
@@ -581,12 +602,15 @@ final class App
 
         // an issued certificate is installed as soon as the page sees it; after a failure only when asked again
         $record = $this->store->read()->get($id) ?? $record;
-        if ($snapshot !== null && !$busy && Installer::due($record) && ($install || $record->lastError === '')) {
+        $back = $takeBack && $record->away !== null && $record->stage === Snapshot::STAGE_ISSUED && !Renewal::retired($record) && !Installer::running($record);
+        if ($snapshot !== null && !$busy && ($back || (Installer::due($record) && ($install || $record->lastError === '')))) {
             try {
-                $done   = $this->installer()->install($id);
+                $done   = $this->installer()->install($id, $back);
                 $record = $done['record'];
                 $flash  = $done['sites'] === []
-                    ? ['title' => 'Another certificate protects this website', 'text' => 'A newer order of this account is installed there, so this one was not put back.', 'tone' => 'info']
+                    ? ($record->away !== null
+                        ? ['title' => 'Another certificate is in use on this website', 'text' => 'It was put there after this one, so this one was not put back. You can put it back below.', 'tone' => 'info']
+                        : ['title' => 'Another certificate protects this website', 'text' => 'A newer order of this account is installed there, so this one was not put back.', 'tone' => 'info'])
                     : ($record->lastError === ''
                     ? ['title' => 'Certificate installed', 'text' => 'Your website now uses it: ' . implode(', ', array_keys($done['sites'])) . '.', 'tone' => 'success']
                     : ['title' => 'Certificate installed, with a problem', 'text' => $record->lastError, 'tone' => 'warning']);
@@ -634,6 +658,8 @@ final class App
             'lastOne'     => Renewal::lastCertificate($record),
             'downloadable' => $this->offersDownloads && !$retired && $record->installed !== null && (string)($record->installed['fingerprint'] ?? '') !== '',
             'foreign'     => $record->foreign !== null && $record->stage === Snapshot::STAGE_ISSUED,
+            'away'        => !$retired && $record->stage === Snapshot::STAGE_ISSUED ? ($record->away ?? []) : [],
+            'hints'       => $this->hints($record),
             'elsewhere'   => $record->manage === 'elsewhere',
             'takeover'    => Reissuer::possible($record) && $snapshot !== null,
             'renewsFrom'  => Reissuer::dueFrom($record) > 0 && !$retired && !Renewal::lastCertificate($record) && $record->stage === Snapshot::STAGE_ISSUED && $record->foreign === null && $record->manage !== 'elsewhere' ? View::date(max(Reissuer::dueFrom($record), time())) : '',

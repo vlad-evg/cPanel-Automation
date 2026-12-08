@@ -84,6 +84,14 @@ final class Record
     public string $renews = '';
     /** ID of the record that renewed this one and is installed: this record is retired, nothing is done for it any more */
     public string $replacedBy = '';
+
+    /**
+     * Websites this certificate was on that use another, valid certificate now (put there in the panel after
+     * this one). They are left alone until the owner asks to put this certificate back.
+     *
+     * @var array<string,array{fingerprint:string,issuer:string,not_after:int,seen_at:int}>|null
+     */
+    public ?array $away = null;
     /**
      * What was chosen when the order was set up, kept to fill in the form of its renewal:
      * {domain, wildcard, more, key_type, proof, contact{first_name, last_name, email, phone}}.
@@ -117,7 +125,7 @@ final class Record
         'proofs' => 'proofs', 'rechecked_at' => 'recheckedAt', 'install_tried_at' => 'installTriedAt',
         'reissue_tried_at' => 'reissueTriedAt', 'reissue_failures' => 'reissueFailures',
         'unseen_since' => 'unseenSince', 'files_seen_at' => 'filesSeenAt', 'foreign' => 'foreign', 'manage' => 'manage',
-        'order_ends_at' => 'orderEndsAt', 'renews' => 'renews', 'replaced_by' => 'replacedBy', 'choices' => 'choices', 'san' => 'san',
+        'order_ends_at' => 'orderEndsAt', 'renews' => 'renews', 'replaced_by' => 'replacedBy', 'away' => 'away', 'choices' => 'choices', 'san' => 'san',
         'pending_since' => 'pendingSince', 'problem_since' => 'problemSince', 'alerts' => 'alerts',
         'created_at' => 'createdAt', 'updated_at' => 'updatedAt', 'checked_at' => 'checkedAt', 'last_error' => 'lastError',
     ];

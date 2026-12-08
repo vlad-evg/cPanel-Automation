@@ -248,6 +248,25 @@ $button = function (string $do, string $label, string $class = '') use ($e, $gua
         . '<button class="sp-btn' . ($class !== '' ? ' ' . $e($class) : '') . '" type="submit">' . $e($label) . '</button></form>';
 };
 ?>
+<?php if (($away ?? []) !== []): ?>
+<div class="sp-card" style="margin-top:16px">
+    <div class="sp-card__head"><h2 class="sp-subtitle">Another certificate is in use</h2></div>
+    <div class="sp-card__body sp-stack">
+        <ul class="sp-bullets">
+<?php foreach ($away as $site => $other): ?>
+            <li><strong><?= $e((string)$site) ?></strong> uses another certificate now<?= (string)($other['issuer'] ?? '') !== '' ? ', issued by ' . $e((string)$other['issuer']) : '' ?><?= (int)($other['not_after'] ?? 0) > 0 ? ', valid until ' . $e(View::date((int)$other['not_after'])) : '' ?>.</li>
+<?php endforeach; ?>
+        </ul>
+        <p class="sp-small sp-muted">It was put there in <?= $e(\SslPlugin\Panel\PanelName::get()) ?> after this one, so this certificate is not put back by itself. It stays on this list and is kept up to date.</p>
+        <div class="sp-row">
+            <?= $button('takeback', 'Put this certificate back', 'sp-btn--primary') ?>
+        </div>
+    </div>
+</div>
+<?php endif; ?>
+<?php foreach (($hints ?? []) as $hint): ?>
+<?= $this->part('notice', ['tone' => 'info', 'title' => (string)($hint['title'] ?? ''), 'text' => (string)($hint['text'] ?? '')]) ?>
+<?php endforeach; ?>
 <?php if (($foreign ?? false) && !($elsewhere ?? false)): ?>
 <div class="sp-card" style="margin-top:16px">
     <div class="sp-card__head"><h2 class="sp-subtitle">This certificate was replaced somewhere else</h2></div>

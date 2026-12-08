@@ -71,7 +71,7 @@ final class Installer
      * @return array{record:Record,sites:array<string,string>} per website '' when installed, otherwise why not
      * @throws InstallException when nothing could be installed (message for the customer; also saved in the record)
      */
-    public function install(string $recordId): array
+    public function install(string $recordId, bool $takeBack = false): array
     {
         $trace  = TraceId::current();
         $record = $this->change($recordId, static function (Record $r) use ($trace): void {
@@ -107,6 +107,25 @@ final class Installer
             return ['record' => $this->stepBack($recordId, (string)reset($held)), 'sites' => []];
         }
 
+        // A website that uses another valid certificate now (the owner, or the panel for them, put it there after
+        // this one) keeps it: this one comes back only when the owner asks for it.
+        $away = $record->installed !== null && !$takeBack ? $this->away($record, $sites, $bundle->fingerprint) : [];
+        $sites = array_values(array_diff($sites, array_keys($away)));
+        if ($sites === []) {
+            unset($key);
+
+            return ['record' => $this->change($recordId, static function (Record $r) use ($away): void {
+                $r->away        = $away;
+                $r->unseenSince = 0;
+                $r->filesSeenAt = time();
+                $r->lastError   = '';
+                if ($r->installed !== null) {
+                    $r->installed['sites'] = [];
+                }
+                $r->finish();
+            }), 'sites' => []];
+        }
+
         $results = [];
         foreach ($sites as $site) {
             $results[$site] = $this->installOn($site, $bundle, $key);
@@ -119,7 +138,8 @@ final class Installer
             throw $this->fail($recordId, new InstallException('The certificate could not be installed. ' . reset($failed), 'INSTALL · ' . $trace));
         }
 
-        $record = $this->change($recordId, static function (Record $r) use ($bundle, $done, $failed, $keyId): void {
+        $record = $this->change($recordId, static function (Record $r) use ($bundle, $done, $failed, $keyId, $away): void {
+            $r->away        = $away === [] ? null : $away;
             $r->keyId       = $keyId; // the key the certificate really belongs to (it may have been found in cPanel)
             $r->unseenSince = 0;
             $r->filesSeenAt = time();
@@ -242,7 +262,7 @@ final class Installer
         // A wildcard also covers the account's websites one level below it (shop.example.com for *.example.com).
         // Such a website gets the certificate when it has none of its own, or already has this order's; a
         // certificate somebody put there on purpose is never replaced just because a wildcard would fit.
-        $mine = (array)($record->installed['sites'] ?? []);
+        $mine = array_merge((array)($record->installed['sites'] ?? []), array_keys($record->away ?? []));
         foreach ($bundle->names as $name) {
             if (!str_starts_with($name, '*.')) {
                 continue;
@@ -285,6 +305,51 @@ final class Installer
         $back = $previous !== null && $this->sites->restore($site, $previous);
 
         return PanelName::get() . ' accepted the certificate but the website does not use it' . ($back ? '; the previous certificate was put back.' : '.');
+    }
+
+    /**
+     * The websites that use another valid certificate now, when the panel leaves such a choice alone. "Valid" is
+     * what a visitor's browser would take at first sight: in date, naming the website, not self-signed. Anything
+     * else (nothing, the panel's own default, one that has run out) is a website that lost its certificate.
+     *
+     * @param string[] $sites
+     * @return array<string,array{fingerprint:string,issuer:string,not_after:int,seen_at:int}>
+     */
+    private function away(Record $record, array $sites, string $fingerprint): array
+    {
+        if (!method_exists($this->sites, 'leavesOtherCertificates') || !$this->sites->leavesOtherCertificates()) {
+            return [];
+        }
+        $away = [];
+        foreach ($sites as $site) {
+            $now = $this->sites->current($site);
+            if ($now === null || in_array($now['fingerprint'], ['', $fingerprint, (string)($record->installed['fingerprint'] ?? '')], true)) {
+                continue;
+            }
+            $data = @openssl_x509_parse((string)$now['certificate']);
+            if (!is_array($data) || (int)($data['validTo_time_t'] ?? 0) <= time() || (int)($data['validFrom_time_t'] ?? 0) > time()
+                || ($data['subject'] ?? null) == ($data['issuer'] ?? null)) {
+                continue;
+            }
+            $names = [];
+            foreach (explode(',', (string)($data['extensions']['subjectAltName'] ?? '')) as $part) {
+                if (stripos(trim($part), 'DNS:') === 0) {
+                    $names[] = strtolower(substr(trim($part), 4));
+                }
+            }
+            if (!self::covers($names, $site)) {
+                continue;
+            }
+            $issuer = $data['issuer']['O'] ?? ($data['issuer']['CN'] ?? '');
+            $away[$site] = [
+                'fingerprint' => (string)$now['fingerprint'],
+                'issuer'      => is_string($issuer) ? mb_substr($issuer, 0, 80) : '',
+                'not_after'   => (int)$data['validTo_time_t'],
+                'seen_at'     => (int)($record->away[$site]['seen_at'] ?? time()),
+            ];
+        }
+
+        return $away;
     }
 
     /**
