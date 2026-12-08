@@ -90,7 +90,7 @@ final class Installer
             if ($bundle === null) {
                 throw $this->foreign($recordId);
             }
-            $sites = $this->targets($bundle);
+            $sites = $this->targets($bundle, $record);
         } catch (InstallException $e) {
             throw $e->reference === CertBundle::OTHER_KEY ? $e : $this->fail($recordId, $e);
         } catch (PanelException $e) {
@@ -211,7 +211,7 @@ final class Installer
      *
      * @return string[]
      */
-    private function targets(CertBundle $bundle): array
+    private function targets(CertBundle $bundle, Record $record): array
     {
         $sites = [];
         foreach ($bundle->names as $name) {
@@ -222,6 +222,25 @@ final class Installer
         }
         if ($sites === []) {
             throw new InstallException('None of the names on this certificate is a website of this account.');
+        }
+
+        // A wildcard also covers the account's websites one level below it (shop.example.com for *.example.com).
+        // Such a website gets the certificate when it has none of its own, or already has this order's; a
+        // certificate somebody put there on purpose is never replaced just because a wildcard would fit.
+        $mine = (array)($record->installed['sites'] ?? []);
+        foreach ($bundle->names as $name) {
+            if (!str_starts_with($name, '*.')) {
+                continue;
+            }
+            $below = '.' . substr($name, 2);
+            foreach ($this->domains->names() as $site) {
+                if (in_array($site, $sites, true) || !str_ends_with($site, $below) || str_contains(substr($site, 0, -strlen($below)), '.')) {
+                    continue;
+                }
+                if (in_array($site, $mine, true) || $this->sites->current($site) === null) {
+                    $sites[] = $site;
+                }
+            }
         }
 
         return $sites;

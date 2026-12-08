@@ -228,6 +228,8 @@ final class App
         $state   = [
             'id'      => $id,
             'domains' => $domains->all(),
+            // names that are no website of their own but belong to one (aliases, mail names), where a panel has them
+            'extraNames' => method_exists($domains, 'extraNames') ? $domains->extraNames() : [],
             'values'  => ['email' => $domains->contactEmail(), 'proof' => EnrollRequest::PROOF_AUTO, 'key_type' => \SslPlugin\Panel\KeyTypes::DEFAULT],
             'errors'  => [],
             'error'   => null,

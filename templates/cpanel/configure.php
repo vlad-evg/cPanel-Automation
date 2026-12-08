@@ -6,6 +6,7 @@
  * @var \SslPlugin\Web\FormGuard $guard
  * @var string $id
  * @var array<int,array{name:string,type:string,root:string}> $domains
+ * @var string[] $extraNames          names offered as extra names only (aliases, mail names); may be missing
  * @var array<string,mixed> $values   what is in the form now
  * @var array<string,string> $errors  field => message
  * @var array{title:string,text:string,code:string}|null $error
@@ -25,7 +26,8 @@ $action   = $self . '?page=configure&id=' . rawurlencode($id);
 $san      = isset($san) && is_array($san) ? $san : null;
 // extra names are offered when the order includes some, or when it is not known (then the authority decides)
 $extras   = $san === null ? null : (int)($san['single'] ?? 0);
-$offerMore = count($domains) > 1 && ($extras === null || $extras > 0);
+$extraNames = isset($extraNames) && is_array($extraNames) ? array_values(array_filter($extraNames, 'is_string')) : [];
+$offerMore = (count($domains) > 1 || $extraNames !== []) && ($extras === null || $extras > 0);
 $tooMany  = $extras !== null && count($more) > $extras && !isset($errors['more']);
 ?>
 <a class="sp-back" href="<?= $e($self . '?page=view&id=' . rawurlencode($id)) ?>">&larr; Back</a>
@@ -160,6 +162,14 @@ $tooMany  = $extras !== null && count($more) > $extras && !isset($errors['more']
                         <label class="sp-choice">
                             <input type="checkbox" name="more[]" value="<?= $e($domain['name']) ?>"<?= in_array($domain['name'], $more, true) ? ' checked' : '' ?>>
                             <span class="sp-choice__main"><?= $e($domain['name']) ?></span>
+                        </label>
+                    </li>
+<?php endforeach; ?>
+<?php foreach ($extraNames as $extraName): ?>
+                    <li>
+                        <label class="sp-choice">
+                            <input type="checkbox" name="more[]" value="<?= $e($extraName) ?>"<?= in_array($extraName, $more, true) ? ' checked' : '' ?>>
+                            <span class="sp-choice__main"><?= $e($extraName) ?></span>
                         </label>
                     </li>
 <?php endforeach; ?>
