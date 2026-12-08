@@ -8,6 +8,7 @@
  * @var array<string,string> $errors  field => message
  * @var array<string,string>|null $flash
  * @var string $version
+ * @var string $logoUri  the saved logo as an img src, '' when there is none
  */
 $bad     = static fn (string $key): string => isset($errors[$key]) ? ' sp-input--bad' : '';
 $problem = static fn (string $key): string => isset($errors[$key]) ? '<p class="sp-error">' . $e($errors[$key]) . '</p>' : '';
@@ -24,7 +25,7 @@ $problem = static fn (string $key): string => isset($errors[$key]) ? '<p class="
 <?= $this->part('notice', $flash) ?>
 <?php endif; ?>
 
-<form method="post" action="<?= $e($self . '?page=settings') ?>" class="sp-stack sp-narrow">
+<form method="post" action="<?= $e($self . '?page=settings') ?>" enctype="multipart/form-data" class="sp-stack sp-narrow">
     <input type="hidden" name="<?= $e($guard::FIELD) ?>" value="<?= $e($guard->token('settings')) ?>">
 
     <div class="sp-card">
@@ -35,7 +36,20 @@ $problem = static fn (string $key): string => isset($errors[$key]) ? '<p class="
                 <label class="sp-label" for="sp-brand">Name shown above the pages</label>
                 <input class="sp-input<?= $bad('brand_name') ?>" id="sp-brand" name="brand_name" type="text" maxlength="60" value="<?= $e($values['brand_name']) ?>" placeholder="Your company name">
                 <?= $problem('brand_name') ?>
-                <p class="sp-help">Optional. Also used in the names of the private keys the module creates.</p>
+                <p class="sp-help">Optional. Also used in the alert e-mails and in the names of the private keys the module creates.</p>
+            </div>
+            <div>
+                <label class="sp-label" for="sp-logo">Logo</label>
+<?php if (($logoUri ?? '') !== ''): ?>
+                <div class="sp-logo-now"><img src="<?= $e($logoUri) ?>" alt="Your logo"></div>
+                <label class="sp-check">
+                    <input type="checkbox" name="logo_remove" value="1">
+                    <span>Remove this logo</span>
+                </label>
+<?php endif; ?>
+                <input class="sp-file<?= $bad('logo') ?>" id="sp-logo" name="logo" type="file" accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp">
+                <?= $problem('logo') ?>
+                <p class="sp-help">Optional. PNG, JPG or WebP, up to 1 MB; no SVG. Shown above the pages in place of the name, about 48 pixels high, so a wide logo works best. It is made smaller for you.</p>
             </div>
             <div>
                 <label class="sp-label" for="sp-accent">Accent colour</label>

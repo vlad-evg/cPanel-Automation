@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace SslPlugin\Web;
 
+use SslPlugin\Branding\Logo;
 use SslPlugin\Config;
 use SslPlugin\Version;
 use SslPlugin\View\View;
@@ -15,7 +16,7 @@ use SslPlugin\Worker\Index;
  * The WHM side, for the root user only: turns a request into the HTML of the content area.
  *
  *   ?page=           overview of every account's certificates (POST do=run starts the scheduler now)
- *   ?page=settings   test mode, branding and links (POST saves)
+ *   ?page=settings   test mode, branding (name, logo, colour) and links (POST saves)
  */
 final class WhmApp
 {
@@ -35,10 +36,11 @@ final class WhmApp
     /**
      * @param array<string,mixed> $query
      * @param array<string,mixed> $post
+     * @param array<string,array{error:int,bytes:string}> $uploads uploaded files by field name, already read
      */
-    public function handle(string $method, array $query, array $post): string
+    public function handle(string $method, array $query, array $post, array $uploads = []): string
     {
-        return ($query['page'] ?? '') === 'settings' ? $this->settings($method, $post) : $this->overview($method, $post);
+        return ($query['page'] ?? '') === 'settings' ? $this->settings($method, $post, $uploads) : $this->overview($method, $post);
     }
 
     /** @param array<string,mixed> $post */
@@ -67,10 +69,15 @@ final class WhmApp
         ]);
     }
 
-    /** @param array<string,mixed> $post */
-    private function settings(string $method, array $post): string
+    /**
+     * @param array<string,mixed> $post
+     * @param array<string,array{error:int,bytes:string}> $uploads
+     */
+    private function settings(string $method, array $post, array $uploads = []): string
     {
-        $state = ['values' => Settings::current($this->settingsFile), 'errors' => [], 'flash' => null, 'version' => Version::current()];
+        $dir   = dirname($this->settingsFile);
+        $saved = Settings::current($this->settingsFile);
+        $state = ['values' => $saved, 'errors' => [], 'flash' => null, 'version' => Version::current(), 'logoUri' => Logo::dataUri($dir, $saved['logo'])];
         if (strtoupper($method) !== 'POST') {
             return $this->view->render('whm/settings', $state);
         }
@@ -80,15 +87,44 @@ final class WhmApp
             return $this->view->render('whm/settings', $state);
         }
 
-        $checked         = Settings::fromForm($post);
+        $checked = Settings::fromForm($post);
+        // the logo: kept as it is, taken away, or replaced by an uploaded picture that passed the check
+        $checked['values']['logo'] = isset($post['logo_remove']) ? '' : $saved['logo'];
+        $picture = null;
+        $upload  = $uploads['logo'] ?? null;
+        if (is_array($upload) && (int)($upload['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+            if ((int)$upload['error'] !== UPLOAD_ERR_OK) {
+                $checked['errors']['logo'] = 'The picture did not arrive (it may be larger than 1 MB). Please try again.';
+            } else {
+                try {
+                    $picture = Logo::prepare((string)($upload['bytes'] ?? ''));
+                } catch (\InvalidArgumentException $e) {
+                    $checked['errors']['logo'] = $e->getMessage();
+                }
+            }
+        }
         $state['values'] = $checked['values'];
         $state['errors'] = $checked['errors'];
         if ($checked['errors'] !== []) {
             $state['flash'] = ['tone' => 'danger', 'title' => 'Please check the marked fields', 'text' => 'Nothing was saved.'];
-        } elseif (!Settings::save($checked['values'], $this->settingsFile)) {
+
+            return $this->view->render('whm/settings', $state);
+        }
+        if ($picture !== null) {
+            $name = Logo::store($picture['bytes'], $picture['extension'], $dir);
+            if ($name === '') {
+                $state['flash'] = ['tone' => 'danger', 'title' => 'The settings could not be saved', 'text' => 'The logo could not be written.'];
+
+                return $this->view->render('whm/settings', $state);
+            }
+            $checked['values']['logo'] = $state['values']['logo'] = $name;
+        }
+        if (!Settings::save($checked['values'], $this->settingsFile)) {
             $state['flash'] = ['tone' => 'danger', 'title' => 'The settings could not be saved', 'text' => 'The settings file could not be written.'];
         } else {
-            $state['flash'] = ['tone' => 'success', 'title' => 'Settings saved', 'text' => 'They apply to every account from the next page view.'];
+            Logo::clean($dir, $checked['values']['logo']);
+            $state['logoUri'] = Logo::dataUri($dir, $checked['values']['logo']);
+            $state['flash']   = ['tone' => 'success', 'title' => 'Settings saved', 'text' => 'They apply to every account from the next page view.'];
         }
 
         return $this->view->render('whm/settings', $state);

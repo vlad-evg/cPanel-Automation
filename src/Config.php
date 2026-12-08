@@ -18,8 +18,11 @@ final class Config
     /** @var array<string,mixed> */
     private array $data;
 
-    /** @param array<string,mixed> $data */
-    public function __construct(array $data = [])
+    /**
+     * @param array<string,mixed> $data
+     * @param string $dir the folder of the settings file; the logo lies next to it
+     */
+    public function __construct(array $data = [], private readonly string $dir = '')
     {
         $this->data = $data;
     }
@@ -28,7 +31,7 @@ final class Config
     {
         $data = is_readable($file) ? json_decode((string)@file_get_contents($file), true) : null;
 
-        return new self(is_array($data) ? $data : []);
+        return new self(is_array($data) ? $data : [], dirname($file));
     }
 
     public function environment(): Environment
@@ -40,6 +43,12 @@ final class Config
     public function brandName(): string
     {
         return trim((string)($this->data['brand_name'] ?? ''));
+    }
+
+    /** The hosting provider's logo as the src of an img tag (the picture itself, no address); '' = none. */
+    public function logo(): string
+    {
+        return \SslPlugin\Branding\Logo::dataUri($this->dir, (string)($this->data['logo'] ?? ''));
     }
 
     /** Accent colour as #rrggbb, or '' for the default. Anything else is ignored: it ends up in a style attribute. */

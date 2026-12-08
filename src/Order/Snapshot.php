@@ -39,6 +39,13 @@ final class Snapshot
         public readonly array $domains,
         /** when the order (the paid period) ends, 0 when the Gateway does not say; known once a certificate is issued */
         public readonly int $orderEnds = 0,
+        /**
+         * Extra names bought with the order, besides the main name: {single, wildcard}. Both sellers send a "san" block
+         * only for multi-name products, so an order item without one includes no extra names (0 / 0). Null when the
+         * answer has no order item to tell.
+         * @var array{single:int,wildcard:int}|null
+         */
+        public readonly ?array $san = null,
     ) {
     }
 
@@ -76,6 +83,7 @@ final class Snapshot
             (string)($order['id'] ?? ''),
             $domains,
             self::time($item['subscription']['end'] ?? null),
+            $item === [] ? null : self::san($item['san'] ?? null),
         );
     }
 
@@ -101,6 +109,14 @@ final class Snapshot
     public function reissuePending(): bool
     {
         return str_contains(str_replace([' ', '_', '-'], '', $this->vendorStatus), 'reissuepending');
+    }
+
+    /** @return array{single:int,wildcard:int} */
+    private static function san(mixed $block): array
+    {
+        $count = static fn (mixed $n): int => is_numeric($n) ? max(0, min(1000, (int)$n)) : 0;
+
+        return is_array($block) ? ['single' => $count($block['single'] ?? 0), 'wildcard' => $count($block['wildcard'] ?? 0)] : ['single' => 0, 'wildcard' => 0];
     }
 
     private static function time(mixed $text): int

@@ -49,6 +49,13 @@ echo "Scheduler -> /etc/cron.d/$ID"
 } > /etc/cron.d/$ID
 chmod 644 /etc/cron.d/$ID
 
+# cPanel tells the plugin when an account or a domain goes away (Standardized Hooks)
+echo "Hooks -> $CORE/bin/hook.php"
+chmod 755 "$CORE/bin/hook.php"
+/usr/local/cpanel/bin/manage_hooks delete script "$CORE/bin/hook.php" >/dev/null 2>&1 || true
+/usr/local/cpanel/bin/manage_hooks add script "$CORE/bin/hook.php" >/dev/null 2>&1 \
+    && echo "  registered" || echo "  WARNING: hooks not registered (the scheduler still notices every change, only later)"
+
 echo "WHM pages -> $WHMDIR"
 mkdir -p "$WHMDIR" && cp "$SRC"/pages/whm/* "$WHMDIR/"
 chown -R root:root "$WHMDIR" && chmod -R u=rwX,go=rX "$WHMDIR"

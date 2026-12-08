@@ -13,9 +13,13 @@ declare(strict_types=1);
  *
  *   scheduler.php            normal run (waits a random moment first, so servers do not all call at once)
  *   scheduler.php --now      no waiting
- *   scheduler.php --only=USER   one account (for support)
+ *   scheduler.php --only=USER   one account (for support, and after a change cPanel reported: bin/hook.php)
+ *   scheduler.php --gone=USER   take an account that no longer exists out of the overview
+ *   scheduler.php --sites       the jobs also check that the websites of their certificates still exist
+ *   scheduler.php --delay=N     wait N seconds first
  */
 
+use SslPlugin\Worker\HookEvent;
 use SslPlugin\Worker\Index;
 
 if (PHP_SAPI !== 'cli' || !function_exists('posix_geteuid') || posix_geteuid() !== 0) {
@@ -29,17 +33,36 @@ const SP_TIMEOUT = 300;
 const SP_STATE   = '/var/cpanel/sslplugin';
 
 $now  = in_array('--now', $argv, true);
-$only = '';
+$only  = '';
+$gone  = '';
+$delay = 0;
+$sites = in_array('--sites', $argv, true);
 foreach ($argv as $argument) {
     if (str_starts_with($argument, '--only=')) {
-        $only = substr($argument, 7);
+        $only = HookEvent::name(substr($argument, 7));
+        $now  = true;
+        if ($only === '') {
+            exit(1);
+        }
+    }
+    if (str_starts_with($argument, '--gone=')) {
+        $gone = HookEvent::name(substr($argument, 7));
         $now  = true;
     }
+    if (str_starts_with($argument, '--delay=')) {
+        $delay = max(0, min(300, (int)substr($argument, 8)));
+    }
+}
+// only taking an account out of the overview: no job is run
+$jobs = !(in_array('--gone=' . $gone, $argv, true) && $only === '');
+if ($delay > 0) {
+    sleep($delay);
 }
 
 @mkdir(SP_STATE, 0755, true);
 $lock = fopen(SP_STATE . '/scheduler.lock', 'c');
-if ($lock === false || !flock($lock, LOCK_EX | LOCK_NB)) {
+// a run for one account waits for its turn, so a change cPanel reported is not lost behind a long run
+if ($lock === false || !flock($lock, $only !== '' || $gone !== '' ? LOCK_EX : LOCK_EX | LOCK_NB)) {
     exit(0); // the previous run is still going
 }
 if (!$now) {
@@ -58,7 +81,12 @@ $known    = is_readable(Index::FILE) ? json_decode((string)file_get_contents(Ind
 $accounts = is_array($known['accounts'] ?? null) ? $known['accounts'] : [];
 $seen     = [];
 
-foreach (glob('/var/cpanel/users/*') ?: [] as $file) {
+// an account cPanel reported as removed or renamed leaves the overview, unless it exists after all
+if ($gone !== '' && !file_exists('/var/cpanel/users/' . $gone)) {
+    unset($accounts[$gone]);
+}
+
+foreach ($jobs ? (glob('/var/cpanel/users/*') ?: []) : [] as $file) {
     $user = basename($file);
     if (!preg_match('/^[a-z0-9][a-z0-9_.-]{0,31}$/', $user) || $user === 'system' || ($only !== '' && $user !== $only)) {
         continue;
@@ -73,7 +101,7 @@ foreach (glob('/var/cpanel/users/*') ?: [] as $file) {
     }
 
     $process = proc_open(
-        [$runAs, '-u', $user, '--', SP_PHP, $job, 'job:run'],
+        array_merge([$runAs, '-u', $user, '--', SP_PHP, $job, 'job:run'], $sites ? ['--sites'] : []),
         [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']],
         $pipes,
         '/',
@@ -119,7 +147,7 @@ foreach (glob('/var/cpanel/users/*') ?: [] as $file) {
 }
 
 // accounts that no longer exist leave the overview (not when only one account was run)
-if ($only === '') {
+if ($only === '' && $jobs) {
     $accounts = array_intersect_key($accounts, $seen);
 }
 ksort($accounts);

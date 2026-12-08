@@ -11,6 +11,7 @@
  * @var array{title:string,text:string,code:string}|null $error
  * @var string[] $keyTypes
  * @var string $renewing  main name of the certificate this order renews, '' for a first order
+ * @var array<string,int>|null $san  extra names the order includes {single, wildcard}; null = not known
  */
 $val     = static fn (string $key): string => is_string($values[$key] ?? null) ? $values[$key] : '';
 $chosen  = $val('domain') !== '' ? $val('domain') : ($domains[0]['name'] ?? '');
@@ -21,6 +22,11 @@ $problem = function (string $key) use ($errors, $e): string {
 };
 $keyNames = ['rsa-2048' => 'RSA 2048 (works everywhere)', 'rsa-4096' => 'RSA 4096', 'ecdsa-prime256v1' => 'ECDSA P-256 (smaller, faster)', 'ecdsa-secp384r1' => 'ECDSA P-384'];
 $action   = $self . '?page=configure&id=' . rawurlencode($id);
+$san      = isset($san) && is_array($san) ? $san : null;
+// extra names are offered when the order includes some, or when it is not known (then the authority decides)
+$extras   = $san === null ? null : (int)($san['single'] ?? 0);
+$offerMore = count($domains) > 1 && ($extras === null || $extras > 0);
+$tooMany  = $extras !== null && count($more) > $extras && !isset($errors['more']);
 ?>
 <a class="sp-back" href="<?= $e($self . '?page=view&id=' . rawurlencode($id)) ?>">&larr; Back</a>
 <div class="sp-head">
@@ -39,6 +45,10 @@ $action   = $self . '?page=configure&id=' . rawurlencode($id);
 
 <?php if ($error !== null): ?>
 <?= $this->part('notice', ['tone' => 'danger'] + $error) ?>
+<?php endif; ?>
+
+<?php if ($tooMany): ?>
+<?= $this->part('notice', ['tone' => 'warning', 'title' => 'Fewer extra names in this order', 'text' => ($extras === 0 ? 'This order protects one domain' : 'This order includes ' . $extras . ' extra name' . ($extras === 1 ? '' : 's')) . ', the current certificate has ' . count($more) . '. Please untick the names you no longer need under More options.']) ?>
 <?php endif; ?>
 
 <?php if ($domains === []): ?>
@@ -65,7 +75,7 @@ $action   = $self . '?page=configure&id=' . rawurlencode($id);
                 </li>
 <?php endforeach; ?>
             </ul>
-            <p class="sp-help">The <strong>www.</strong> address of the domain is included automatically.</p>
+            <p class="sp-help">The <strong>www.</strong> address of the domain is included automatically.<?= $extras === 0 ? ' Your certificate protects this one domain.' : '' ?></p>
         </div>
     </div>
 
@@ -129,8 +139,8 @@ $action   = $self . '?page=configure&id=' . rawurlencode($id);
         </div>
     </div>
 
-    <details class="sp-card sp-more"<?= ($more !== [] || $val('wildcard') === '1' || isset($errors['more']) || isset($errors['key_type']) || ($val('key_type') !== '' && $val('key_type') !== 'rsa-2048')) ? ' open' : '' ?>>
-        <summary class="sp-card__head"><h2 class="sp-subtitle">More options</h2><span class="sp-muted sp-small">Wildcard, extra names, key type</span></summary>
+    <details class="sp-card sp-more"<?= ($more !== [] || $val('wildcard') === '1' || isset($errors['more']) || $tooMany || isset($errors['key_type']) || ($val('key_type') !== '' && $val('key_type') !== 'rsa-2048')) ? ' open' : '' ?>>
+        <summary class="sp-card__head"><h2 class="sp-subtitle">More options</h2><span class="sp-muted sp-small"><?= $offerMore ? 'Wildcard, extra names, key type' : 'Wildcard, key type' ?></span></summary>
         <div class="sp-card__body sp-stack">
             <div>
                 <label class="sp-check">
@@ -139,10 +149,10 @@ $action   = $self . '?page=configure&id=' . rawurlencode($id);
                 </label>
                 <p class="sp-help">Only for wildcard products. A wildcard is always proven with a DNS record.</p>
             </div>
-<?php if (count($domains) > 1): ?>
+<?php if ($offerMore || $more !== [] || isset($errors['more'])): ?>
             <div>
-                <p class="sp-label">Extra names</p>
-                <p class="sp-help sp-help--top">Only if your certificate covers more than one name.</p>
+                <p class="sp-label">Extra names<?= $extras !== null && $extras > 0 ? ' (up to ' . $extras . ')' : '' ?></p>
+                <p class="sp-help sp-help--top"><?= $extras !== null && $extras > 0 ? 'Your certificate includes ' . $extras . ' extra name' . ($extras === 1 ? '' : 's') . ' besides the domain above.' : 'Only if your certificate covers more than one name.' ?></p>
                 <?= $problem('more') ?>
                 <ul class="sp-choices sp-choices--scroll">
 <?php foreach ($domains as $domain): ?>

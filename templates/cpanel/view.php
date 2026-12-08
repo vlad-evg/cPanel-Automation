@@ -30,6 +30,7 @@
  * @var array{id:string,name:string}|null $renews  the certificate this order renews, while that is still in place
  * @var string $orderEnds  date the order ends, '' when not known
  * @var bool $lastOne  the installed certificate runs to the end of the order
+ * @var bool $downloadable  installed here: its files can be downloaded
  */
 use SslPlugin\View\View;
 
@@ -279,6 +280,45 @@ $button = function (string $do, string $label, string $class = '') use ($e, $gua
             <a class="sp-btn" href="<?= $e($self . '?page=reissue&id=' . rawurlencode($id)) ?>">Manage it here instead&hellip;</a>
 <?php endif; ?>
         </div>
+    </div>
+</div>
+<?php endif; ?>
+
+<?php if ($downloadable ?? false): ?>
+<?php
+$get  = $self . '?page=download&id=' . rawurlencode($id);
+$file = function (string $format, string $label) use ($e, $guard, $id, $get): string {
+    return '<form method="post" action="' . $e($get) . '">'
+        . '<input type="hidden" name="' . $e($guard::FIELD) . '" value="' . $e($guard->token('download:' . $id)) . '">'
+        . '<input type="hidden" name="format" value="' . $e($format) . '">'
+        . '<button class="sp-btn" type="submit">' . $e($label) . '</button></form>';
+};
+?>
+<div class="sp-card" style="margin-top:16px">
+    <div class="sp-card__head"><h2 class="sp-subtitle">Download</h2></div>
+    <div class="sp-card__body sp-stack">
+        <p class="sp-small sp-muted">For using this certificate somewhere else as well, for example on another server or a load balancer. Your website here needs none of these files.</p>
+        <div class="sp-row">
+            <?= $file('certificate', 'Certificate (.crt)') ?>
+            <?= $file('chain', 'Intermediate certificates') ?>
+            <?= $file('fullchain', 'Certificate with intermediates') ?>
+        </div>
+        <details class="sp-confirm">
+            <summary class="sp-btn">With the private key&hellip;</summary>
+            <div class="sp-stack" style="margin-top:12px">
+                <p class="sp-small sp-muted">Whoever has the private key can pretend to be your website. Download it only when another system needs it, and keep the file safe.</p>
+                <div class="sp-row">
+                    <?= $file('key', 'Private key (.key)') ?>
+                </div>
+                <form method="post" action="<?= $e($get) ?>" class="sp-row" autocomplete="off">
+                    <input type="hidden" name="<?= $e($guard::FIELD) ?>" value="<?= $e($guard->token('download:' . $id)) ?>">
+                    <input type="hidden" name="format" value="pfx">
+                    <label class="sp-small" for="sp-pfx">PFX file (certificate, intermediates and key in one, for Windows), protected with a password you choose:</label>
+                    <input class="sp-input sp-input--medium" id="sp-pfx" name="password" type="password" minlength="8" maxlength="128" required autocomplete="new-password" placeholder="At least 8 characters">
+                    <button class="sp-btn" type="submit">PFX file (.pfx)</button>
+                </form>
+            </div>
+        </details>
     </div>
 </div>
 <?php endif; ?>

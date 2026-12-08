@@ -10,7 +10,9 @@ namespace SslPlugin\Gateway;
  */
 final class ErrorText
 {
-    private const SELLER_NAMES = '/\b(the\s*ssl\s*store|thesslstore|sslstore|gogetssl|go\s*get\s*ssl|tss|ggs)\b/i';
+    private const SELLER_NAMES = '/\b(the\s*ssl\s*store|thesslstore|sslstore|gogetssl|go\s*get\s*ssl|ssl\s*center|tss|ggs)\b/i';
+    /** a web or e-mail address of a seller, taken out whole: "my.<seller>.com/orders/5" must not leave "my." and ".com" behind */
+    private const SELLER_ADDRESSES = '~(?:https?://)?(?:[a-z0-9._%+-]+@)?(?:[a-z0-9-]+\.)*(?:thesslstore|gogetssl|sslcenter)\.[a-z]{2,}(?:/[^\s"\'<>]*)?~i';
 
     public static function kind(int $httpCode, string $gatewayCode): string
     {
@@ -49,6 +51,7 @@ final class ErrorText
             $message = trim($match[1]);
         }
         $message = trim((string)preg_replace('/^Vendor returns error:\s*/i', '', $message));
+        $message = (string)preg_replace(self::SELLER_ADDRESSES, 'the certificate service', $message);
         $message = (string)preg_replace(self::SELLER_NAMES, 'the certificate service', $message);
         $message = (string)preg_replace('/\s+/', ' ', $message);
 

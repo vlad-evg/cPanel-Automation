@@ -13,6 +13,8 @@ use SslPlugin\Order\EnrollException;
 use SslPlugin\Order\EnrollInputException;
 use SslPlugin\Order\EnrollRequest;
 use SslPlugin\Order\CertBundle;
+use SslPlugin\Order\DownloadException;
+use SslPlugin\Order\Downloads;
 use SslPlugin\Order\Enroller;
 use SslPlugin\Order\InstallException;
 use SslPlugin\Order\Installer;
@@ -47,6 +49,12 @@ use SslPlugin\View\View;
  */
 final class App
 {
+    /** set by a panel whose page file can send a file instead of a page (see download()) */
+    public bool $offersDownloads = false;
+
+    /** why the last download() gave no file, shown on the certificate's page @var array<string,string>|null */
+    private ?array $downloadProblem = null;
+
     public function __construct(
         private readonly AccountStore $store,
         private readonly Client $client,
@@ -57,6 +65,48 @@ final class App
         /** reads a web address, null when it cannot tell; used to see whether a validation file is visible */
         private readonly ?\Closure $fetch = null,
     ) {
+    }
+
+    /**
+     * A file to send instead of a page, or null when this request is not a download or the file cannot be made
+     * (handle() then shows the certificate's page with the reason).
+     *
+     * @param array<string,mixed> $query
+     * @param array<string,mixed> $post
+     * @return array{name:string,type:string,body:string}|null
+     */
+    public function download(string $method, array $query, array $post): ?array
+    {
+        $this->downloadProblem = null;
+        $id = is_string($query['id'] ?? null) ? $query['id'] : '';
+        if (!$this->offersDownloads || ($query['page'] ?? '') !== 'download' || !preg_match('/^[0-9a-f]{16}$/', $id)) {
+            return null;
+        }
+        try {
+            $data   = $this->store->read();
+            $record = $this->store->isFromAnotherServer($data) ? null : $data->get($id);
+            if ($record === null) {
+                return null;
+            }
+            // a file with a private key in it is only ever the answer to our own form, never to a link
+            if (!$this->guard->accepts('download:' . $id, $method, $post)) {
+                $this->downloadProblem = ['title' => 'Nothing was downloaded', 'text' => 'The page was open for too long. Please try again.', 'tone' => 'warning'];
+
+                return null;
+            }
+
+            return (new Downloads($this->panel->sites(), $this->panel->keys()))->file(
+                $record,
+                is_string($post['format'] ?? null) ? $post['format'] : '',
+                is_string($post['password'] ?? null) ? $post['password'] : '',
+            );
+        } catch (DownloadException $e) {
+            $this->downloadProblem = ['title' => 'The file could not be made', 'text' => $e->getMessage(), 'tone' => 'danger'];
+        } catch (PanelException | StoreException $e) {
+            $this->downloadProblem = ['title' => 'The file could not be made', 'text' => PanelName::get() . ' did not answer. Please try again in a moment.', 'tone' => 'danger'];
+        }
+
+        return null;
     }
 
     /**
@@ -87,6 +137,7 @@ final class App
                 'reissue' => $this->reissue($method, is_string($query['id'] ?? null) ? $query['id'] : '', $post),
                 'renew' => $this->renew($method, is_string($query['id'] ?? null) ? $query['id'] : '', $post),
                 'view'  => $this->show($method, is_string($query['id'] ?? null) ? $query['id'] : '', $post),
+                'download' => $this->show('GET', is_string($query['id'] ?? null) ? $query['id'] : '', [], $this->downloadProblem),
                 default => $this->list(),
             };
         } catch (PanelException $e) {
@@ -182,6 +233,7 @@ final class App
             'error'   => null,
             'keyTypes' => \SslPlugin\Panel\KeyTypes::ALL,
             'renewing' => '',
+            'san'      => $record->san,
         ];
         // a renewal starts from the settings of the certificate it renews
         $old = $record->renews !== '' ? $this->store->read()->get($record->renews) : null;
@@ -205,7 +257,7 @@ final class App
             return $this->view->render('cpanel/configure', $state);
         }
         try {
-            $request = EnrollRequest::fromForm($post, $domains);
+            $request = EnrollRequest::fromForm($post, $domains, $record->san);
             $this->enroller()->enroll($id, $request);
             // set up for a website that already has a certificate from an earlier order: it renews that one
             Renewal::linkByName($this->store, $id);
@@ -560,6 +612,7 @@ final class App
             'installing'  => Installer::running($record),
             'reissuable'  => Reissuer::possible($record) && $snapshot !== null && $record->foreign === null && $record->manage !== 'elsewhere',
             'lastOne'     => Renewal::lastCertificate($record),
+            'downloadable' => $this->offersDownloads && $record->installed !== null && (string)($record->installed['fingerprint'] ?? '') !== '',
             'foreign'     => $record->foreign !== null && $record->stage === Snapshot::STAGE_ISSUED,
             'elsewhere'   => $record->manage === 'elsewhere',
             'takeover'    => Reissuer::possible($record) && $snapshot !== null,

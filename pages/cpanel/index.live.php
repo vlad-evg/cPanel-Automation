@@ -40,6 +40,19 @@ try {
         new UapiLive($cpanel),
         \SslPlugin\Cpanel\WebLook::fetch(...),
     );
+    // a download is sent instead of a page: no cPanel frame around it, never kept by the browser or anything between
+    $file = $app->download((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'), $_GET, $_POST);
+    if ($file !== null) {
+        header('Content-Type: ' . $file['type']);
+        header('Content-Disposition: attachment; filename="' . $file['name'] . '"');
+        header('Content-Length: ' . strlen($file['body']));
+        header('Cache-Control: no-store, private');
+        header('Pragma: no-cache');
+        header('X-Content-Type-Options: nosniff');
+        echo $file['body'];
+        $cpanel->end();
+        exit;
+    }
     $content = $app->handle((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'), $_GET, $_POST);
 } catch (Throwable $e) {
     // never a blank page or a PHP error for the customer; the detail goes to cPanel's error log
@@ -51,15 +64,22 @@ try {
 $stamp  = (string)(@filemtime(__DIR__ . '/assets/sslplugin.css') ?: 0);
 $accent = $config->accentColour();
 $brand  = $config->brandName();
+$logo   = $config->logo();
+$help   = $config->supportUrl();
 
 print $frame->header();
 ?>
 <link rel="stylesheet" href="assets/sslplugin.css?v=<?= View::e(rawurlencode(Version::current() . '-' . $stamp)) ?>">
 <div class="sp"<?= $accent !== '' ? ' style="--sp-accent:' . View::e($accent) . '"' : '' ?>>
-<?php if ($brand !== ''): ?>
+<?php if ($logo !== ''): ?>
+    <div class="sp-brand"><img src="<?= View::e($logo) ?>" alt="<?= View::e($brand !== '' ? $brand : 'Logo') ?>"></div>
+<?php elseif ($brand !== ''): ?>
     <div class="sp-brand"><span><?= View::e($brand) ?></span></div>
 <?php endif; ?>
 <?= $content ?>
+<?php if ($help !== ''): ?>
+    <p class="sp-small sp-muted sp-foot">Need help? <a href="<?= View::e($help) ?>" target="_blank" rel="noopener noreferrer">Contact support</a></p>
+<?php endif; ?>
 </div>
 <?php
 print $frame->footer();

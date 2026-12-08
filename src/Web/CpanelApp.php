@@ -23,6 +23,19 @@ final class CpanelApp
     public function __construct(AccountStore $store, Client $client, Config $config, FormGuard $guard, View $view, Uapi $uapi, ?\Closure $fetch = null)
     {
         $this->app = new App($store, $client, $config, $guard, $view, new CpanelPanel($uapi, dirname($store->directory())), $fetch);
+        $this->app->offersDownloads = true; // index.live.php sends the file instead of a page
+    }
+
+    /**
+     * A file of an installed certificate to send instead of a page, or null (handle() then shows the page).
+     *
+     * @param array<string,mixed> $query
+     * @param array<string,mixed> $post
+     * @return array{name:string,type:string,body:string}|null
+     */
+    public function download(string $method, array $query, array $post): ?array
+    {
+        return $this->app->download($method, $query, $post);
     }
 
     /**

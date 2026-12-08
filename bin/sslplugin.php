@@ -18,7 +18,8 @@ ini_set('serialize_precision', '-1'); // amounts print as 41.73, not 41.72999999
  *   sslplugin.php key:new ID NAMES CC STATE CITY ORG [TYPE]   new key + CSR in cPanel for a certificate
  *   sslplugin.php key:cleanup                   remove the plugin's own keys and requests nothing needs
  *   sslplugin.php reissue:run ID                replace a certificate now: new key, new request (the old one stays installed meanwhile)
- *   sslplugin.php job:run                       the unattended run for this account (started by the server's scheduler)
+ *   sslplugin.php job:run [--sites]             the unattended run for this account (started by the server's scheduler);
+ *                                               --sites: also check that the websites of the certificates still exist
  *
  * SSLPLUGIN_ENV=sandbox switches TheSSLStore tokens to the sandbox Gateway.
  */
@@ -164,8 +165,9 @@ try {
                 $keys,
                 new Reissuer($client, $files, $keys),
                 new \SslPlugin\Alert\Alerts($files, new \SslPlugin\Alert\SendmailMailer(Config::load()->brandName()), static fn (): string => $sites->contactEmail(), Config::load()),
+                $sites,
             );
-            echo json_encode($job->run(), JSON_UNESCAPED_SLASHES), "\n";
+            echo json_encode($job->run(in_array('--sites', $argv, true)), JSON_UNESCAPED_SLASHES), "\n";
             exit(0);
 
         case 'reissue:run':
