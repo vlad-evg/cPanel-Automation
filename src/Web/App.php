@@ -542,6 +542,8 @@ final class App
             $flash = $mode === 'elsewhere'
                 ? ['title' => 'Left to the other system', 'text' => 'This server no longer replaces this certificate. A new version is installed here once its private key is in ' . PanelName::get() . '.', 'tone' => 'success']
                 : ['title' => 'Managed here again', 'text' => 'This server replaces the certificate before it expires.', 'tone' => 'success'];
+        } elseif ($takeBack) {
+            // the certificate is put back further down, where an install is done
         } elseif (strtoupper($method) === 'POST') {
             $spare = Renewal::retired($record) || ($record->installed === null && $record->stage === Snapshot::STAGE_NEW && $record->operation === null);
             if (($post['do'] ?? '') === 'remove' && $spare && $this->guard->accepts('remove:' . $id, $method, $post)) {
