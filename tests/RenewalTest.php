@@ -244,7 +244,7 @@ return [
         check($read($dir, $b)->installed !== null, 'the new record is installed');
         same(1, count($out['certificates']), 'the overview lists the website once');
         check($out['certificates'][0]['order_ends'] > time(), 'with the new order\'s end');
-        same('Renewed', Status::of($read($dir, $a))->label);
+        same('Replaced', Status::of($read($dir, $a))->label);
         check(!Installer::due($read($dir, $a)) && !Reissuer::due($read($dir, $a)) && !Reissuer::possible($read($dir, $a)), 'nothing is done for a retired record');
 
         // a day later: the retired record is not looked at, even though the website no longer serves its certificate
@@ -255,6 +255,56 @@ return [
         });
         $job($dir, $uapi, new FakeTransport($never))->run();
         same($fresh['cert'], $uapi->state['served'], 'still the new certificate');
+    },
+    'job: another order for the same website (not a renewal) takes it over, the first one steps back' => static function () use ($home, $old, $next, $read, $job, $cpanel, $order, $files, $fresh, $never): void {
+        $dir  = $home();
+        $a    = $old($dir, 300, 150);
+        $b    = $next($dir, Snapshot::STAGE_ISSUED); // not linked as a renewal
+        (new AccountStore($dir, 's'))->update(static function (StoreData $d) use ($b): void {
+            $r = $d->get($b);
+            $r->names = ['*.example.tld']; // another main name, so it is not taken for a renewal either
+            $d->put($r);
+        });
+        $uapi = $cpanel($dir);
+
+        $job($dir, $uapi, new FakeTransport([$order('active', time() + 365 * 86400), $files($fresh)]))->run();
+        same($fresh['cert'], $uapi->state['served'], 'the website serves the certificate of the newer order');
+        same($b, $read($dir, $a)->replacedBy, 'the first order stepped back');
+        same('', $read($dir, $b)->renews, 'without becoming a renewal');
+        same('Replaced', Status::of($read($dir, $a))->label);
+
+        // its daily look never comes: the first certificate is not put back
+        (new AccountStore($dir, 's'))->update(static function (StoreData $d) use ($a): void {
+            $r = $d->get($a);
+            $r->checkedAt = $r->filesSeenAt = time() - 2 * 86400;
+            $d->put($r);
+        });
+        $job($dir, $uapi, new FakeTransport($never))->run();
+        same($fresh['cert'], $uapi->state['served'], 'still the newer certificate');
+    },
+    'job: two orders both marked as installed on one website: the one not served steps back at its daily look' => static function () use ($home, $old, $next, $read, $job, $cpanel, $order, $files, $ours, $fresh): void {
+        $dir  = $home();
+        $a    = $old($dir, 300, 150);
+        $b    = $next($dir, Snapshot::STAGE_ISSUED);
+        (new AccountStore($dir, 's'))->update(static function (StoreData $d) use ($a, $b, $fresh): void {
+            $r = $d->get($b);
+            $r->names       = ['*.example.tld'];
+            $r->filesSeenAt = time();
+            $r->installed   = ['fingerprint' => CertBundle::fingerprintOf($fresh['cert']), 'serial' => '02', 'not_before' => time() - 86400, 'not_after' => time() + 150 * 86400,
+                'names' => ['*.example.tld', 'example.tld'], 'sites' => ['example.tld'], 'key_id' => 'key-new', 'installed_at' => time() - 3600];
+            $d->put($r);
+            $r = $d->get($a);
+            $r->checkedAt = $r->filesSeenAt = time() - 2 * 86400; // its daily look is due
+            $d->put($r);
+        });
+        $uapi = $cpanel($dir);
+        $uapi->state['served'] = $fresh['cert'];
+
+        $job($dir, $uapi, new FakeTransport([$order('active', time() + 300 * 86400), $files($ours)]))->run();
+        same($fresh['cert'], $uapi->state['served'], 'the older certificate was not put back over the newer one');
+        same($b, $read($dir, $a)->replacedBy, 'the older order stepped back');
+        same('', $read($dir, $b)->replacedBy, 'the newer one stays');
+        same('', $read($dir, $a)->lastError);
     },
     'job: a renewal that is not installed yet leaves the old certificate fully alone' => static function () use ($home, $old, $next, $read, $job, $cpanel, $order, $ours): void {
         $dir  = $home();

@@ -22,7 +22,7 @@ final class Status
     public static function of(Record $record, bool $renewing = false): self
     {
         if (Renewal::retired($record)) {
-            return new self('Renewed', 'neutral', 'A newer order has taken over this website. This entry is kept for your records and can be removed.');
+            return new self('Replaced', 'neutral', 'A newer order has taken over this website. This entry is kept for your records and can be removed.');
         }
         if ($record->foreign !== null && $record->manage !== 'elsewhere') {
             return new self('Needs your decision', 'warning', 'A newer certificate was issued for this order somewhere else, with a private key this server does not have.');

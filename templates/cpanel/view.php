@@ -54,7 +54,7 @@ $tones = ['success' => 'success', 'warning' => 'warning', 'danger' => 'danger', 
 <?= $this->part('notice', [
     'tone'   => 'info',
     'title'  => 'A newer order has taken over',
-    'text'   => 'Your website now uses the certificate of the renewed order. This entry does nothing any more and can be removed.',
+    'text'   => 'Your website now uses the certificate of a newer order. This entry does nothing any more and can be removed.',
     'action' => $retiredBy !== '' ? '<a class="sp-btn" href="' . $e($self . '?page=view&id=' . rawurlencode($retiredBy)) . '">Open the current certificate</a>' : '',
 ]) ?>
 <?php elseif (($renewal ?? null) !== null && $renewal['successor'] !== ''): ?>

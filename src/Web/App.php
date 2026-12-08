@@ -513,9 +513,11 @@ final class App
             try {
                 $done   = $this->installer()->install($id);
                 $record = $done['record'];
-                $flash  = $record->lastError === ''
+                $flash  = $done['sites'] === []
+                    ? ['title' => 'Another certificate protects this website', 'text' => 'A newer order of this account is installed there, so this one was not put back.', 'tone' => 'info']
+                    : ($record->lastError === ''
                     ? ['title' => 'Certificate installed', 'text' => 'Your website now uses it: ' . implode(', ', array_keys($done['sites'])) . '.', 'tone' => 'success']
-                    : ['title' => 'Certificate installed, with a problem', 'text' => $record->lastError, 'tone' => 'warning'];
+                    : ['title' => 'Certificate installed, with a problem', 'text' => $record->lastError, 'tone' => 'warning']);
             } catch (InstallException $e) {
                 $record = $this->store->read()->get($id) ?? $record;
                 $flash  = $e->reference === CertBundle::OTHER_KEY

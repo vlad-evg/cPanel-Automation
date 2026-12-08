@@ -97,6 +97,16 @@ final class Installer
             throw $this->fail($recordId, new InstallException($e->getMessage(), PanelName::tag() . ' · ' . $trace));
         }
 
+        // A website that another certificate of this account took over stays with that one: an order that was
+        // installed before never puts itself back over it. Only an order's very first install takes a website over.
+        $held  = $record->installed !== null ? $this->heldByOthers($record, $sites, $bundle->fingerprint) : [];
+        $sites = array_values(array_diff($sites, array_keys($held)));
+        if ($sites === []) {
+            unset($key);
+
+            return ['record' => $this->stepBack($recordId, (string)reset($held)), 'sites' => []];
+        }
+
         $results = [];
         foreach ($sites as $site) {
             $results[$site] = $this->installOn($site, $bundle, $key);
@@ -129,6 +139,8 @@ final class Installer
             $r->finish();
         });
 
+        // whatever this account had on these websites before is no longer in use there
+        $this->displace($record, $done);
         // the first certificate of a renewal is in place: the order it renews steps back
         Renewal::retire($this->store, $record);
 
@@ -239,6 +251,75 @@ final class Installer
         $back = $previous !== null && $this->sites->restore($site, $previous);
 
         return PanelName::get() . ' accepted the certificate but the website does not use it' . ($back ? '; the previous certificate was put back.' : '.');
+    }
+
+    /**
+     * The websites that serve the certificate of another order of this account right now.
+     *
+     * @param string[] $sites
+     * @return array<string,string> website => ID of the record that holds it
+     */
+    private function heldByOthers(Record $record, array $sites, string $fingerprint): array
+    {
+        $others = [];
+        foreach ($this->store->read()->all() as $other) {
+            $theirs = (string)($other->installed['fingerprint'] ?? '');
+            if ($other->id !== $record->id && !Renewal::retired($other) && $theirs !== '' && $theirs !== $fingerprint) {
+                $others[] = $other;
+            }
+        }
+        $held = [];
+        foreach ($others === [] ? [] : $sites as $site) {
+            $served = $this->sites->fingerprint($site);
+            foreach ($others as $other) {
+                if ($served === $other->installed['fingerprint'] && in_array($site, (array)($other->installed['sites'] ?? []), true)) {
+                    $held[$site] = $other->id;
+                    break;
+                }
+            }
+        }
+
+        return $held;
+    }
+
+    /** Every website of this certificate is protected by another order now: the record steps back for good. */
+    private function stepBack(string $recordId, string $by): Record
+    {
+        return $this->change($recordId, static function (Record $r) use ($by): void {
+            $r->replacedBy  = $by;
+            $r->lastError   = '';
+            $r->unseenSince = 0;
+            $r->filesSeenAt = time();
+            $r->finish();
+        });
+    }
+
+    /**
+     * Other orders of this account that were installed on these websites lose them: the website is taken off
+     * their list, and an order left without any website steps back (it is shown as replaced and never installed again).
+     *
+     * @param string[] $sites
+     */
+    private function displace(Record $new, array $sites): void
+    {
+        $this->store->update(static function (StoreData $data) use ($new, $sites): void {
+            foreach ($data->all() as $other) {
+                $theirs = (array)($other->installed['sites'] ?? []);
+                if ($other->id === $new->id || Renewal::retired($other) || $other->installed === null
+                    || ($other->installed['fingerprint'] ?? '') === ($new->installed['fingerprint'] ?? '') || array_intersect($theirs, $sites) === []) {
+                    continue;
+                }
+                $left = array_values(array_diff($theirs, $sites));
+                if ($left === []) {
+                    $other->replacedBy  = $new->id;
+                    $other->lastError   = '';
+                    $other->unseenSince = 0;
+                } else {
+                    $other->installed['sites'] = $left;
+                }
+                $data->put($other);
+            }
+        });
     }
 
     private function fail(string $recordId, InstallException $e): InstallException
