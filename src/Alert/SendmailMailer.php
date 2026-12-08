@@ -14,6 +14,11 @@ final class SendmailMailer implements Mailer
         /** shown as the sender's name; the address is the account's own on this server */
         private readonly string $fromName = '',
         private readonly string $binary = '/usr/sbin/sendmail',
+        /**
+         * the sender's address, for a panel whose job runs as a system user nobody can write to (Plesk);
+         * empty = the user the job runs as, on this server
+         */
+        private readonly string $fromAddress = '',
     ) {
     }
 
@@ -27,6 +32,8 @@ final class SendmailMailer implements Mailer
         $user = function_exists('posix_getpwuid') ? (string)(posix_getpwuid(posix_geteuid())['name'] ?? '') : '';
         $host = (string)gethostname();
         $from = preg_match('/^[a-z0-9._-]+$/i', $user) && preg_match('/^[a-z0-9.-]+$/i', $host) ? $user . '@' . $host : '';
+        $own  = self::address($this->fromAddress);
+        $from = $own !== '' ? $own : $from;
 
         $headers = ['To: ' . $to];
         if ($copies !== []) {
@@ -44,7 +51,9 @@ final class SendmailMailer implements Mailer
         $headers[] = 'X-Auto-Response-Suppress: All';
 
         $message = implode("\n", $headers) . "\n\n" . str_replace(["\r\n", "\r"], "\n", $body) . "\n";
-        $process = @proc_open([$this->binary, '-t', '-i'], [0 => ['pipe', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes);
+        // with an address of its own the mail also bounces to it, not to the system user
+        $command = $own !== '' ? [$this->binary, '-t', '-i', '-f', $own] : [$this->binary, '-t', '-i'];
+        $process = @proc_open($command, [0 => ['pipe', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes);
         if (!is_resource($process)) {
             return false;
         }
