@@ -870,7 +870,7 @@ final class App
             'stale'     => $stale,
             'removable' => $retired || ($record->installed === null && $record->stage === Snapshot::STAGE_NEW),
             'flash'     => $flash,
-            'busy'      => $busy,
+            'busy'      => $busy ? (string)($record->operation['name'] ?? '') : false,
             'checkable' => $snapshot !== null && $snapshot->stage === Snapshot::STAGE_PENDING && !$busy,
             'installable' => $record->stage === Snapshot::STAGE_ISSUED && ($record->installed === null || Installer::replacementWaits($record)) && !$busy,
             'installing'  => Installer::running($record),

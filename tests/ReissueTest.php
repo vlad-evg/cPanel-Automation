@@ -295,11 +295,42 @@ return [
         check(!str_contains($html, '<b>not</b>'), 'the reason is escaped');
         same('key-old', $read($dir, $id)->keyId);
 
-        // a 502 (seen on TSS 2026-12-09, "pre-validated (recent dcv reuse)"): no promise of an automatic retry
-        $app  = new CpanelApp(new AccountStore($dir, 's'), new Client(new FakeTransport([$issued, new HttpResponse(502, '{"code":"GEX-4","message":"Unexpected validation method: pre-validated (recent dcv reuse)"}')]), new Environment(Environment::SANDBOX)), new Config(['environment' => 'sandbox']), $guard, $view, $cpanel($dir));
+        // busy (429): nothing was taken, no promise of an automatic retry
+        $app  = new CpanelApp(new AccountStore($dir, 's'), new Client(new FakeTransport([$issued, new HttpResponse(429, '{"code":"x","message":"Too many requests"}')]), new Environment(Environment::SANDBOX)), new Config(['environment' => 'sandbox']), $guard, $view, $cpanel($dir));
         $html = $app->handle('POST', ['page' => 'reissue', 'id' => $id], [FormGuard::FIELD => $guard->token('reissue:' . $id), 'confirm' => '1']);
         check(str_contains($html, 'did not accept the request right now') && !str_contains($html, 'tried again automatically'), 'try again later, by hand');
         same('key-old', $read($dir, $id)->keyId);
+    },
+    'a server error after the replacement request is an unknown outcome, settled before anything is sent again' => static function () use ($home, $add, $read, $cpanel, $issued, $running, $files, $old, $posts): void {
+        // TSS 2026-12-09: the seller carried the reissue out, the Gateway then failed on its answer (502 GEX-4)
+        $gex4  = new HttpResponse(502, '{"code":"GEX-4","message":"Unexpected validation method: pre-validated (recent dcv reuse)"}');
+        $guard = new FormGuard('/cpsess1234567890', 'alice');
+        $view  = new View(dirname(__DIR__) . '/templates', ['self' => CpanelApp::SELF, 'guard' => $guard]);
+        $app   = static fn (string $dir, FakeTransport $t): CpanelApp => new CpanelApp(new AccountStore($dir, 's'), new Client($t, new Environment(Environment::SANDBOX)), new Config(['environment' => 'sandbox']), $guard, $view, $cpanel($dir));
+        $form  = static fn (string $id): array => [FormGuard::FIELD => $guard->token('reissue:' . $id), 'confirm' => '1'];
+
+        // the order shows the replacement running: it was placed, the new key takes over
+        $dir  = $home();
+        $id   = $add($dir, 100);
+        $html = $app($dir, new FakeTransport([$issued, $gex4, $running]))->handle('POST', ['page' => 'reissue', 'id' => $id], $form($id));
+        check(str_contains($html, 'A new certificate was requested'), 'reported as started');
+        same(['key-new', null], [$read($dir, $id)->keyId, $read($dir, $id)->operation]);
+
+        // still the old certificate: the step stays open, the page promises no second request
+        $dir       = $home();
+        $id        = $add($dir, 100);
+        $transport = new FakeTransport([$issued, $gex4, $issued, $files($old)]);
+        $html      = $app($dir, $transport)->handle('POST', ['page' => 'reissue', 'id' => $id], $form($id));
+        check(str_contains($html, 'no confirmation came back') && str_contains($html, 'nothing is sent twice'), 'unknown, checked again');
+        check(!str_contains($html, 'nothing was changed'), 'no claim that nothing happened');
+        same('key-old', $read($dir, $id)->keyId);
+        same('reissue', $read($dir, $id)->operation['name'] ?? null, 'the step stays open');
+        $page = $app($dir, new FakeTransport([$issued, $files($old), $issued]))->handle('GET', ['page' => 'view', 'id' => $id], []);
+        check(str_contains($page, 'The replacement is still being confirmed') && !str_contains($page, 'Set-up is still'), 'the view names a replacement, not a new order');
+        same(1, count(array_filter($posts($transport), static fn (array $s): bool => !str_contains($s['url'], '/validation/'))), 'one request');
+        $again = new FakeTransport([$issued, $files($old), $issued, $files($old)]);
+        $app($dir, $again)->handle('POST', ['page' => 'reissue', 'id' => $id], $form($id));
+        same([], $posts($again), 'a second click sends nothing');
     },
     'job: replaces a certificate near its end and swaps it in only when the new one is issued' => static function () use ($home, $add, $read, $cpanel, $issued, $running, $files, $old, $new, $posts): void {
         $dir  = $home();

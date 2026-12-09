@@ -128,6 +128,17 @@ return [
         $e = throws(GatewayException::class, static fn () => $client(new FakeTransport(new TransportException('timed out', true)))->details($token));
         same(GatewayException::KIND_NETWORK, $e->kind, 'a read is always safe to repeat');
     },
+    'error: a server error or unreadable success after an order request is an unknown outcome' => static function () use ($client, $ggs): void {
+        $token = Token::parse($ggs);
+        $gex4  = '{"code":"GEX-4","message":"Unexpected validation method: pre-validated (recent dcv reuse)"}';
+        $e     = throws(GatewayException::class, static fn () => $client(new FakeTransport(new HttpResponse(502, $gex4)))->reissue($token, ['csr' => 'x']));
+        same([GatewayException::KIND_NO_ANSWER, 502, 'GEX-4'], [$e->kind, $e->httpCode, $e->gatewayCode]);
+        check(str_contains($e->gatewayMessage, 'pre-validated'), 'the raw text stays for the log');
+        same(GatewayException::KIND_NO_ANSWER, throws(GatewayException::class, static fn () => $client(new FakeTransport(new HttpResponse(504, '<html>Gateway Timeout</html>')))->complete($token, ['csr' => 'x']))->kind);
+        same(GatewayException::KIND_NO_ANSWER, throws(GatewayException::class, static fn () => $client(new FakeTransport(new HttpResponse(200, 'not json')))->complete($token, ['csr' => 'x']))->kind);
+        same(GatewayException::KIND_UNAVAILABLE, throws(GatewayException::class, static fn () => $client(new FakeTransport(new HttpResponse(429, '{}')))->reissue($token, ['csr' => 'x']))->kind, 'busy: not taken');
+        same(GatewayException::KIND_UNAVAILABLE, throws(GatewayException::class, static fn () => $client(new FakeTransport(new HttpResponse(502, $gex4)))->changeValidation($token, 'example.tld', 'http'))->kind, 'other calls unchanged');
+    },
     'log: one entry per request, the token masked everywhere' => static function () use ($client, $tss): void {
         $log       = [];
         $transport = new FakeTransport(new HttpResponse(200, json_encode(['items' => [['token' => $tss, 'domains' => []]]])));

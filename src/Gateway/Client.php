@@ -139,7 +139,10 @@ final class Client
 
         if ($success) {
             if (!is_array($decoded)) {
-                throw new GatewayException('The certificate service sent an answer that could not be read.', GatewayException::KIND_UNAVAILABLE, $response->status);
+                // an order request the service took: it was carried out, only the answer is missing
+                throw $carriesOrder
+                    ? self::noAnswer($response->status, '', 'unreadable answer')
+                    : new GatewayException('The certificate service sent an answer that could not be read.', GatewayException::KIND_UNAVAILABLE, $response->status);
             }
 
             return $decoded;
@@ -149,8 +152,24 @@ final class Client
         $code    = is_array($decoded) && is_scalar($decoded['code'] ?? null) ? (string)$decoded['code'] : '';
         $message = is_array($decoded) && is_scalar($decoded['message'] ?? null) ? (string)$decoded['message'] : '';
         $kind    = ErrorText::kind($response->status, $code);
+        if ($carriesOrder && $response->status >= 500) {
+            // a server error after an order request does not say the order was left alone: the Gateway can fail on
+            // the seller's answer after the seller carried the request out (TSS reissue, 502 GEX-4, 2026-12-09)
+            throw self::noAnswer($response->status, $code, Redactor::text($message, $token->value()));
+        }
 
         throw new GatewayException(ErrorText::forUser($message, $response->status, $kind), $kind, $response->status, $code, Redactor::text($message, $token->value()));
+    }
+
+    private static function noAnswer(int $status, string $code, string $message): GatewayException
+    {
+        return new GatewayException(
+            'The certificate service did not confirm the request. It may still have been carried out, so it will be checked before anything is sent again.',
+            GatewayException::KIND_NO_ANSWER,
+            $status,
+            $code,
+            $message
+        );
     }
 
     private function log(string $method, Token $token, string $suffix, mixed $body, int $status, string $answer, float $started): void

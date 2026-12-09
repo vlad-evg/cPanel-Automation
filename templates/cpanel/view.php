@@ -24,7 +24,7 @@
  * @var array{text:string,code:string}|null $stale
  * @var bool $removable
  * @var array<string,string>|null $flash
- * @var bool $busy  a set-up is still running or unconfirmed
+ * @var string|false $busy  the request still running or unconfirmed (enroll, reissue), false when none
  * @var array{level:string,ends:string,days:int,expires:string,url:string,successor:string}|null $renewal  the order ends soon (or has): what to tell
  * @var string|null $retiredBy  not null when a renewed order took over: its record ID ('' when that was removed)
  * @var array{id:string,name:string}|null $renews  the certificate this order renews, while that is still in place
@@ -89,7 +89,9 @@ $renewBtns  = ($renewal['url'] !== '' ? '<a class="sp-btn sp-btn--primary" href=
 ]) ?>
 <?php endif; ?>
 
-<?php if ($busy ?? false): ?>
+<?php if (($busy ?? false) === 'reissue'): ?>
+<?= $this->part('notice', ['tone' => 'info', 'title' => 'The replacement is still being confirmed', 'text' => 'We are waiting to hear whether the request for a new certificate arrived. Your website keeps using the current certificate. Reload this page in a few minutes; please do not request another one meanwhile.']) ?>
+<?php elseif ($busy ?? false): ?>
 <?= $this->part('notice', ['tone' => 'info', 'title' => 'Set-up is still being confirmed', 'text' => 'We are waiting to hear whether the order was placed. Reload this page in a few minutes; please do not start again meanwhile.']) ?>
 <?php elseif ($stage === 'new'): ?>
 <div class="sp-card">
