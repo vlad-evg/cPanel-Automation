@@ -28,6 +28,7 @@ use SslPlugin\Order\RedeemException;
 use SslPlugin\Order\Redeemer;
 use SslPlugin\Order\Renewal;
 use SslPlugin\Order\Snapshot;
+use SslPlugin\Panel\HasRedirects;
 use SslPlugin\Panel\Panel;
 use SslPlugin\Panel\PanelException;
 use SslPlugin\Panel\PanelName;
@@ -762,6 +763,8 @@ final class App
                 : ['title' => 'Managed here again', 'text' => 'This server replaces the certificate before it expires.', 'tone' => 'success'];
         } elseif ($takeBack) {
             // the certificate is put back further down, where an install is done
+        } elseif (strtoupper($method) === 'POST' && $mode === 'redirect' && $this->guard->accepts('redirect:' . $id, $method, $post)) {
+            $flash = $this->switchRedirect($record, is_string($post['site'] ?? null) ? $post['site'] : '', ($post['to'] ?? '') === 'on');
         } elseif (strtoupper($method) === 'POST') {
             $spare = Renewal::retired($record) || ($record->installed === null && $record->stage === Snapshot::STAGE_NEW && $record->operation === null);
             if (($post['do'] ?? '') === 'remove' && $spare && $this->guard->accepts('remove:' . $id, $method, $post)) {
@@ -882,7 +885,44 @@ final class App
             'hints'       => $this->hints($record),
             'elsewhere'   => $record->manage === 'elsewhere',
             'takeover'    => Reissuer::possible($record) && $snapshot !== null,
+            'redirects'   => $retired ? null : $this->redirectStates($record),
             'renewsFrom'  => Reissuer::dueFrom($record) > 0 && !$retired && !Renewal::lastCertificate($record) && $record->stage === Snapshot::STAGE_ISSUED && $record->foreign === null && $record->manage !== 'elsewhere' ? View::date(max(Reissuer::dueFrom($record), time())) : '',
         ]);
+    }
+
+    /**
+     * The websites this certificate is installed on, with the panel's HTTP-to-HTTPS redirect switch. Null when the
+     * panel has no such switch, the server cannot redirect, or the certificate is not installed anywhere.
+     *
+     * @return array<string,bool>|null
+     */
+    private function redirectStates(Record $record): ?array
+    {
+        $sites = array_values(array_unique(array_map('strtolower', array_map('strval', (array)($record->installed['sites'] ?? [])))));
+        if ($sites === [] || !$this->panel instanceof HasRedirects) {
+            return null;
+        }
+        $redirects = $this->panel->redirects();
+
+        return $redirects->available() ? $redirects->states($sites) : null;
+    }
+
+    /** @return array<string,string> the message for the page */
+    private function switchRedirect(Record $record, string $site, bool $on): array
+    {
+        $states = $this->redirectStates($record);
+        $site   = strtolower(trim($site));
+        if ($states === null || !array_key_exists($site, $states) || !$this->panel instanceof HasRedirects) {
+            return ['title' => 'Nothing was changed', 'text' => 'That website does not use this certificate.', 'tone' => 'warning'];
+        }
+        try {
+            $this->panel->redirects()->set($site, $on);
+        } catch (PanelException $e) {
+            return ['title' => 'The redirect could not be changed', 'text' => PanelName::get() . ' refused: ' . $e->getMessage(), 'tone' => 'danger', 'code' => TraceId::current()];
+        }
+
+        return $on
+            ? ['title' => 'Visitors are sent to HTTPS', 'text' => 'Visitors who open http://' . $site . ' are sent to https://. ' . PanelName::get() . ' applies the change within about a minute.', 'tone' => 'success']
+            : ['title' => 'The redirect is off', 'text' => 'http://' . $site . ' opens without HTTPS again. ' . PanelName::get() . ' applies the change within about a minute.', 'tone' => 'success'];
     }
 }

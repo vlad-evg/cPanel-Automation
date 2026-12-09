@@ -31,6 +31,7 @@
  * @var string $orderEnds  date the order ends, '' when not known
  * @var bool $lastOne  the installed certificate runs to the end of the order
  * @var bool $downloadable  installed here: its files can be downloaded
+ * @var array<string,bool>|null $redirects  the websites it is installed on, with the panel's HTTPS redirect on/off; null: not offered
  */
 use SslPlugin\View\View;
 
@@ -263,7 +264,32 @@ $button = function (string $do, string $label, string $class = '') use ($e, $gua
         . '<input type="hidden" name="do" value="' . $e($do) . '">'
         . '<button class="sp-btn' . ($class !== '' ? ' ' . $e($class) : '') . '" type="submit">' . $e($label) . '</button></form>';
 };
+$redirectForm = function (string $site, bool $on) use ($e, $guard, $id, $here): string {
+    return '<form method="post" action="' . $e($here) . '">'
+        . '<input type="hidden" name="' . $e($guard::FIELD) . '" value="' . $e($guard->token('redirect:' . $id)) . '">'
+        . '<input type="hidden" name="do" value="redirect"><input type="hidden" name="site" value="' . $e($site) . '">'
+        . '<input type="hidden" name="to" value="' . ($on ? 'on' : 'off') . '">'
+        . '<button class="sp-btn' . ($on ? ' sp-btn--primary' : '') . '" type="submit">' . $e($on ? 'Redirect visitors to HTTPS' : 'Switch the redirect off') . '</button></form>';
+};
 ?>
+<?php if (($redirects ?? null) !== null && $redirects !== []): ?>
+<div class="sp-card" id="sp-https" style="margin-top:16px">
+    <div class="sp-card__head"><h2 class="sp-subtitle">HTTPS for visitors</h2></div>
+    <div class="sp-card__body sp-stack">
+        <p>The certificate makes HTTPS possible; the redirect makes visitors use it. It is <?= $e(\SslPlugin\Panel\PanelName::get()) ?>&rsquo;s own setting of the website and can also be changed on its Domains page.</p>
+<?php foreach ($redirects as $site => $on): ?>
+        <div class="sp-row sp-row--between">
+            <div>
+                <strong><?= $e((string)$site) ?></strong>
+                <div class="sp-small sp-muted">Redirect from HTTP to HTTPS: <strong><?= $on ? 'on' : 'off' ?></strong></div>
+            </div>
+            <?= $redirectForm((string)$site, !$on) ?>
+        </div>
+<?php endforeach; ?>
+        <p class="sp-small sp-muted">A visitor who opens the http:// address is sent to https://. Validation files stay reachable over http://, so future certificates can still be proven. Switch it on when every page of the website works over HTTPS.</p>
+    </div>
+</div>
+<?php endif; ?>
 <?php if (($away ?? []) !== []): ?>
 <div class="sp-card" style="margin-top:16px">
     <div class="sp-card__head"><h2 class="sp-subtitle">Another certificate is in use</h2></div>
