@@ -138,4 +138,20 @@ return [
         check(str_contains($html2, 'This order protects one domain, the current certificate has 2'), 'single-name renewal of a multi-name certificate');
         check(str_contains($html2, 'name="more[]"'), 'tick boxes shown so the names can be removed');
     },
+    'www: multi-name orders do not include it on their own, so the form offers it ticked and sends it as an extra name' => static function () use ($uapi, $form, $home, $put, $page): void {
+        $d = new AccountDomains($uapi());
+        same(['example.tld', 'www.example.tld', 'other.tld'], EnrollRequest::fromForm(['www' => '1', 'more' => ['other.tld']] + $form, $d, ['single' => 2, 'wildcard' => 0])->names());
+        same(['example.tld'], EnrollRequest::fromForm(['www' => '1'] + $form, $d, ['single' => 0, 'wildcard' => 0])->names(), 'never on a single-name order');
+        same(['example.tld'], EnrollRequest::fromForm(['www' => '1'] + $form, $d, null)->names(), 'not when the limits are not known');
+        same(['*.example.tld'], EnrollRequest::fromForm(['www' => '1', 'wildcard' => '1', 'proof' => 'dns'] + $form, $d, ['single' => 2, 'wildcard' => 0])->names(), 'a wildcard covers it');
+        $e = throws(EnrollInputException::class, static fn () => EnrollRequest::fromForm(['www' => '1', 'more' => ['other.tld', 'third.tld']] + $form, $d, ['single' => 2, 'wildcard' => 0]));
+        check(str_contains($e->errors['more'], 'no more than 2'), 'it counts as one of the extra names');
+
+        $dir = $home();
+        $two = $page($dir, new FakeTransport([]))->handle('GET', ['page' => 'configure', 'id' => $put($dir, ['single' => 2, 'wildcard' => 0])], []);
+        check(str_contains($two, 'name="www" value="1" checked') && str_contains($two, 'the www. address uses one of them'), 'ticked on a multi-name order');
+        check(!str_contains($two, 'included automatically'), 'no promise that is not kept');
+        $one = $page($dir, new FakeTransport([]))->handle('GET', ['page' => 'configure', 'id' => $put($dir, ['single' => 0, 'wildcard' => 0])], []);
+        check(!str_contains($one, 'name="www"') && str_contains($one, 'included automatically'), 'single-name: included by the authority');
+    },
 ];

@@ -54,11 +54,17 @@ final class EnrollRequest
             $common = ($wildcard ? '*.' : '') . $domain;
         }
 
-        // No "www." name is added here: single-name products include it on their own, and sending it as an
-        // extra name makes the certificate authority refuse the whole order (seen on the sandbox, 2026-12-05).
+        // Single-name products include the "www." name on their own, and sending it as an extra name makes the
+        // certificate authority refuse the whole order (seen on the sandbox, 2026-12-05). Multi-name products do
+        // not add it (seen 2026-12-09: the certificate named only the domain), so there the form offers it as one
+        // of the extra names ("www" ticked).
+        $more = (array)($form['more'] ?? []);
+        if ($text('www') === '1' && $common !== '' && !$wildcard && !str_starts_with($domain, 'www.') && (int)($san['single'] ?? 0) > 0) {
+            array_unshift($more, 'www.' . $domain);
+        }
         $extra = [];
         try {
-            $extra = self::pickExtras((array)($form['more'] ?? []), $common, static fn (string $n): bool => $domains->owner($n) !== null, $san);
+            $extra = self::pickExtras($more, $common, static fn (string $n): bool => $domains->owner($n) !== null, $san);
         } catch (EnrollInputException $e) {
             $errors += $e->errors;
         }

@@ -57,7 +57,7 @@ $ago = static function (int $time): string {
 <?php endif; ?>
 
 <div class="sp-stats">
-    <div class="sp-stat"><span class="sp-stat__n"><?= (int)$counts['certificates'] ?></span><span class="sp-stat__l">Certificates on <?= (int)$counts['accounts'] ?> <?= $counts['accounts'] === 1 ? 'account' : 'accounts' ?></span></div>
+    <div class="sp-stat"><span class="sp-stat__n"><?= (int)$counts['certificates'] ?></span><span class="sp-stat__l"><?= $counts['certificates'] === 1 ? 'Certificate' : 'Certificates' ?> on <?= (int)$counts['accounts'] ?> <?= $counts['accounts'] === 1 ? 'account' : 'accounts' ?></span></div>
     <div class="sp-stat"><span class="sp-stat__n"><?= (int)$counts['active'] ?></span><span class="sp-stat__l">Active</span></div>
     <div class="sp-stat"><span class="sp-stat__n"><?= (int)$counts['progress'] ?></span><span class="sp-stat__l">In progress</span></div>
     <div class="sp-stat<?= $counts['problems'] > 0 ? ' sp-stat--warn' : '' ?>"><span class="sp-stat__n"><?= (int)$counts['problems'] ?></span><span class="sp-stat__l">Need attention</span></div>

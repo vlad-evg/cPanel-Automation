@@ -973,3 +973,9 @@
     margin-top: 4px;
     color: var(--sp-danger-ink);
 }
+
+.sp-log__times {
+    margin-top: 4px;
+    color: var(--sp-muted-text);
+    font-size: 12px;
+}

@@ -15,9 +15,12 @@ $addUrl = $self . '?page=add';
         <h1 class="sp-title">Certificates</h1>
         <p class="sp-lead">Certificates keep your websites secure (https). We renew and replace them for you.</p>
     </div>
+    <div class="sp-row">
+        <a class="sp-btn" href="<?= $e($self . '?page=activity') ?>">Activity</a>
 <?php if ($rows !== []): ?>
-    <a class="sp-btn sp-btn--primary" href="<?= $e($addUrl) ?>">+ Add certificate</a>
+        <a class="sp-btn sp-btn--primary" href="<?= $e($addUrl) ?>">+ Add certificate</a>
 <?php endif; ?>
+    </div>
 </div>
 
 <?php if ($flash !== null): ?>

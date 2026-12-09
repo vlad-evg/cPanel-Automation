@@ -58,7 +58,12 @@ $query = ['page' => 'logs'] + ($account !== '' ? ['account' => $account] : []) +
                 <td><?= $e($who($entry['account'])) ?></td>
                 <td><span class="sp-badge sp-badge--<?= $e($tone[$entry['level']] ?? 'info') ?>"><?= $e(($entry['status'] ?? 0) > 0 ? (string)$entry['status'] : $label[$entry['level']] ?? 'OK') ?></span></td>
                 <td>
-                    <span class="<?= $entry['kind'] === 'gateway' ? 'sp-log__call' : '' ?>"><?= $e($entry['what']) ?></span>
+<?php if ($entry['kind'] === 'gateway'): ?>
+                    <?= $e(\SslPlugin\View\Activity::describe($entry)[0]) ?>
+                    <div class="sp-log__call sp-log__times"><?= $e($entry['what']) ?></div>
+<?php else: ?>
+                    <?= $e($entry['what']) ?>
+<?php endif; ?>
 <?php if ($entry['text'] !== ''): ?>
                     <div class="sp-log__text"><?= $e($entry['text']) ?></div>
 <?php endif; ?>
