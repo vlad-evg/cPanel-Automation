@@ -38,7 +38,12 @@ return [
     },
     'signature: broken signatures and keys are refused, never an error' => static function () use ($keyPair, $sign): void {
         if (PHP_VERSION_ID < 80400) {
-            same(false, Signature::verify('x', 'eA==', [base64_encode(str_repeat('a', 32))]), 'below PHP 8.4 nothing passes, and nothing breaks');
+            try {
+                Signature::verify('x', 'eA==', [base64_encode(str_repeat('a', 32))]);
+                check(false, 'below PHP 8.4 a signature cannot be checked, so nothing may pass');
+            } catch (\SslPlugin\Update\SignatureUnavailableException $e) {
+                check(str_contains($e->getMessage(), 'PHP 8.4'), 'the reason names the PHP version needed');
+            }
 
             return;
         }
