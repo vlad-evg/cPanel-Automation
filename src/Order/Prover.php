@@ -76,8 +76,12 @@ final class Prover
                 $proof = $this->dnsProof($domain, $row);
                 $fresh = $this->remember($proofs, $domain->name, $proof) || $fresh;
             } elseif ($domain->isAutomatic()) {
-                $proof = $this->fileProof($domain, $row, $ask);
-                $fresh = $this->remember($proofs, $domain->name, $proof) || $fresh;
+                $proof = $this->fileProof($domain, $row);
+                $new   = $this->remember($proofs, $domain->name, $proof);
+                $fresh = $new || $fresh;
+                if ($proof !== null && ($new || $ask)) {
+                    $this->lookAt($domain, $row); // a new file, or the customer asks: is it visible from outside?
+                }
             }
             if ($row['state'] === self::STATE_PLACED || $row['state'] === self::STATE_MANUAL) {
                 $open[] = $domain->name;
@@ -147,7 +151,7 @@ final class Prover
      * @param array<string,mixed> $row filled in for the page
      * @return array<string,mixed>|null what was placed, null when nothing was
      */
-    private function fileProof(DomainState $domain, array &$row, bool $look): ?array
+    private function fileProof(DomainState $domain, array &$row): ?array
     {
         if ($domain->fileName === '' || $domain->value === '') {
             return null; // the authority has not handed out the file yet
@@ -169,14 +173,20 @@ final class Prover
             return null;
         }
         $row['state'] = self::STATE_PLACED;
-        if ($look && $this->fetch !== null) {
-            $seen = ($this->fetch)($row['file']['url']);
-            if ($seen !== null && trim($seen) !== trim($domain->value)) {
-                $row['note'] = 'The file is in place, but the website does not show it at the address below. A redirect or a rule in .htaccess may be hiding the folder.';
-            }
-        }
 
         return ['kind' => 'file', 'path' => $path];
+    }
+
+    /** @param array<string,mixed> $row */
+    private function lookAt(DomainState $domain, array &$row): void
+    {
+        if ($this->fetch === null || !isset($row['file']['url'])) {
+            return;
+        }
+        $seen = ($this->fetch)($row['file']['url']);
+        if ($seen !== null && trim($seen) !== trim($domain->value)) {
+            $row['note'] = 'The file is in place, but the website does not show it at the address below. The domain may point to another server, or a redirect, a proxy or a rule in .htaccess hides the folder. A DNS record may work better: choose "Use another way".';
+        }
     }
 
     /**

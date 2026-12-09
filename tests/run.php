@@ -41,14 +41,15 @@ function throws(string $class, callable $call, string $what = ''): Throwable
 
 $failed = 0;
 $passed = 0;
-foreach (glob(__DIR__ . '/*Test.php') ?: [] as $file) {
-    foreach (require $file as $name => $test) {
+foreach (glob(__DIR__ . '/*Test.php') ?: [] as $testFile) {
+    $suite = basename($testFile, '.php');
+    foreach (require $testFile as $name => $test) {
         try {
             $test();
             $passed++;
         } catch (Throwable $e) {
             $failed++;
-            echo 'FAIL ', basename($file, '.php'), ' / ', $name, "\n     ", $e->getMessage(), "\n";
+            echo 'FAIL ', $suite, ' / ', $name, "\n     ", $e->getMessage(), "\n";
         }
     }
 }

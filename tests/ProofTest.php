@@ -145,8 +145,9 @@ return [
     'prover: a file nobody can see from outside is reported' => static function () use ($home, $uapi, $make, $order, $file, $done): void {
         $dir = $home();
         [$prover, , $id] = $make($dir, $uapi($dir), $done, static fn (string $url): ?string => '<html>redirected</html>');
-        same('', $prover->prove($id, $order([$file]))['names'][0]['note'], 'not looked at on an ordinary page view');
-        check(str_contains($prover->prove($id, $order([$file]), true)['names'][0]['note'], 'does not show it'), 'looked at when asked');
+        check(str_contains($prover->prove($id, $order([$file]))['names'][0]['note'], 'does not show it'), 'looked at right after the file is placed');
+        same('', $prover->prove($id, $order([$file]))['names'][0]['note'], 'not again on an ordinary page view');
+        check(str_contains($prover->prove($id, $order([$file]), true)['names'][0]['note'], 'Use another way'), 'looked at when asked, and the way out is named');
 
         [$blind, , $id2] = $make($dir, $uapi($dir), $done, static fn (string $url): ?string => null);
         same('', $blind->prove($id2, $order([$file]), true)['names'][0]['note'], 'cannot tell = no warning');

@@ -184,6 +184,9 @@ $renewBtns  = ($renewal['url'] !== '' ? '<a class="sp-btn sp-btn--primary" href=
                         <p>An approval e-mail was sent<?= ($name['email'] ?? '') !== '' ? ' to ' . $e($name['email']) : '' ?>. Open it and follow the link to approve the certificate.</p>
                     </div>
 <?php endif; ?>
+<?php if (($checkable ?? false) && $name['proven'] !== true): ?>
+                    <p class="sp-small"><a href="<?= $e($self . '?page=proof&id=' . rawurlencode($id) . '&name=' . rawurlencode($name['name'])) ?>">Use another way to prove this name</a></p>
+<?php endif; ?>
                 </li>
 <?php endforeach; ?>
             </ul>
@@ -195,6 +198,13 @@ $renewBtns  = ($renewal['url'] !== '' ? '<a class="sp-btn sp-btn--primary" href=
                 <button class="sp-btn" type="submit">Check again</button>
                 <span class="sp-small sp-muted">Asks the certificate authority to look at the proof now.</span>
             </form>
+<?php if (in_array('email', array_column($names, 'state'), true)): ?>
+            <form method="post" action="<?= $e($self . '?page=view&id=' . rawurlencode($id)) ?>" class="sp-form__actions">
+                <input type="hidden" name="<?= $e($guard::FIELD) ?>" value="<?= $e($guard->token('resend:' . $id)) ?>">
+                <input type="hidden" name="do" value="resend">
+                <button class="sp-btn" type="submit">Send the approval e-mail again</button>
+            </form>
+<?php endif; ?>
 <?php endif; ?>
         </div>
     </div>

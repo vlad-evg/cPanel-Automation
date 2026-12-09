@@ -12,7 +12,9 @@ use SslPlugin\Gateway\Token;
 use SslPlugin\Order\EnrollException;
 use SslPlugin\Order\EnrollInputException;
 use SslPlugin\Order\EnrollRequest;
+use SslPlugin\Order\Approvers;
 use SslPlugin\Order\CertBundle;
+use SslPlugin\Order\DomainState;
 use SslPlugin\Order\DownloadException;
 use SslPlugin\Order\Downloads;
 use SslPlugin\Order\Enroller;
@@ -46,7 +48,9 @@ use SslPlugin\View\View;
  *   ?page=configure&id=   choose what the certificate protects (POST places the order)
  *   ?page=reissue&id= replace an installed certificate now (GET explains and asks, POST with the ticked box starts it)
  *   ?page=renew&id=   the order was renewed: paste the new token for a website that already has a certificate
- *   ?page=view&id=    one certificate (POST with do=remove takes it off the list, do=check asks for validation again)
+ *   ?page=view&id=    one certificate (POST with do=remove takes it off the list, do=check asks for validation again,
+ *                     do=resend sends the approval e-mails again)
+ *   ?page=proof&id=&name= prove one name another way (file, DNS record, approval e-mail)
  */
 final class App
 {
@@ -140,6 +144,7 @@ final class App
                 'reissue' => $this->reissue($method, is_string($query['id'] ?? null) ? $query['id'] : '', $post),
                 'renew' => $this->renew($method, is_string($query['id'] ?? null) ? $query['id'] : '', $post),
                 'view'  => $this->show($method, is_string($query['id'] ?? null) ? $query['id'] : '', $post),
+                'proof' => $this->proof($method, is_string($query['id'] ?? null) ? $query['id'] : '', is_string($query['name'] ?? null) ? strtolower($query['name']) : '', $post),
                 'download' => $this->show('GET', is_string($query['id'] ?? null) ? $query['id'] : '', [], $this->downloadProblem),
                 default => $this->list(),
             };
@@ -296,6 +301,82 @@ final class App
         $told = implode(' ', array_map(static fn (array $n): string => $n['text'], $notes));
 
         return $this->show('GET', $id, [], ['title' => 'Order placed', 'text' => trim('The certificate authority now checks that the domain is yours. ' . $told), 'tone' => 'success']);
+    }
+
+    /**
+     * Another way to prove one name while the order waits: a file, a DNS record, or an approval e-mail to one of
+     * the domain's standard owner addresses. The Gateway is told; the new proof is placed when the page is shown.
+     *
+     * @param array<string,mixed> $post
+     */
+    private function proof(string $method, string $id, string $name, array $post): string
+    {
+        $record = preg_match('/^[0-9a-f]{16}$/', $id) ? $this->store->read()->get($id) : null;
+        if ($record === null) {
+            return $this->list(['title' => 'That certificate is not on your list', 'text' => 'It may have been removed.', 'tone' => 'warning']);
+        }
+        if (!in_array($name, array_map('strtolower', $record->names), true) || $record->stage !== Snapshot::STAGE_PENDING || $record->operation !== null) {
+            return $this->show('GET', $id, [], ['title' => 'Nothing to change', 'text' => 'This name is not waiting for a proof.', 'tone' => 'info']);
+        }
+        try {
+            $token    = Token::parse($record->token);
+            $snapshot = Snapshot::fromGateway($this->client->details($token));
+        } catch (GatewayException | InvalidTokenException | \UnexpectedValueException $e) {
+            return $this->show('GET', $id, []);
+        }
+        $domain = $snapshot->domain($name);
+        if ($snapshot->stage !== Snapshot::STAGE_PENDING || $domain === null || $domain->isValidated()) {
+            return $this->show('GET', $id, [], ['title' => 'Nothing to change', 'text' => 'This name is already proven or not waiting for a proof.', 'tone' => 'info']);
+        }
+
+        $wildcard = str_starts_with($name, '*.');
+        $base     = $wildcard ? substr($name, 2) : $name;
+        $zone     = $this->panel->domains()->owner($name) !== null || $wildcard ? $this->panel->proofZones()->authority($base) : ['zone' => '', 'local' => false];
+        $emails   = Approvers::of($name, (string)($zone['zone'] ?? ''));
+        $current  = $domain->method;
+        $state    = [
+            'id'          => $id,
+            'name'        => $name,
+            'current'     => $current,
+            'fileAllowed' => !$wildcard,
+            'dnsHere'     => ($zone['local'] ?? false) === true,
+            'emails'      => $emails,
+            'chosen'      => $current === DomainState::METHOD_HTTPS ? DomainState::METHOD_HTTP : $current,
+            'chosenEmail' => in_array($domain->email, $emails, true) ? $domain->email : (string)($emails[0] ?? ''),
+            'error'       => null,
+        ];
+        if (strtoupper($method) !== 'POST') {
+            return $this->view->render('cpanel/proof', $state);
+        }
+        if (!$this->guard->accepts('proof:' . $id . ':' . $name, $method, $post)) {
+            $state['error'] = ['title' => 'This page was open for too long', 'text' => 'Nothing was changed. Please choose again.', 'code' => ''];
+
+            return $this->view->render('cpanel/proof', $state);
+        }
+        $choice = is_string($post['method'] ?? null) ? $post['method'] : '';
+        $email  = is_string($post['email'] ?? null) ? strtolower(trim($post['email'])) : '';
+        $state['chosen']      = $choice;
+        $state['chosenEmail'] = $email;
+        if (!in_array($choice, $wildcard ? [DomainState::METHOD_DNS, DomainState::METHOD_EMAIL] : [DomainState::METHOD_HTTP, DomainState::METHOD_DNS, DomainState::METHOD_EMAIL], true)
+            || ($choice === DomainState::METHOD_EMAIL && !in_array($email, $emails, true))) {
+            $state['error'] = ['title' => 'Please choose one of the ways', 'text' => $choice === DomainState::METHOD_EMAIL ? 'Choose one of the listed addresses.' : 'Nothing was changed.', 'code' => ''];
+
+            return $this->view->render('cpanel/proof', $state);
+        }
+        try {
+            $this->client->changeValidation($token, $name, $choice === DomainState::METHOD_EMAIL ? $email : $choice);
+        } catch (GatewayException $e) {
+            $state['error'] = ['title' => 'The way could not be changed', 'text' => $e->getMessage(), 'code' => strtoupper($e->kind) . ($e->httpCode ? '-' . $e->httpCode : '') . ' · ' . TraceId::current()];
+
+            return $this->view->render('cpanel/proof', $state);
+        }
+        $told = match ($choice) {
+            DomainState::METHOD_EMAIL => 'An approval e-mail goes to ' . $email . '. Open it and follow the link.',
+            DomainState::METHOD_DNS   => ($zone['local'] ?? false) === true ? 'We add the DNS record for you.' : 'Add the DNS record shown below where the DNS of the domain is managed.',
+            default                   => 'We place the validation file on the website.',
+        };
+
+        return $this->show('GET', $id, [], ['title' => 'Changed', 'text' => $told, 'tone' => 'success']);
     }
 
     /**
@@ -593,6 +674,13 @@ final class App
         $mode    = is_string($post['do'] ?? null) ? $post['do'] : '';
         if (strtoupper($method) === 'POST' && ($post['do'] ?? '') === 'check' && $this->guard->accepts('check:' . $id, $method, $post)) {
             $ask = true;
+        } elseif (strtoupper($method) === 'POST' && ($post['do'] ?? '') === 'resend' && $this->guard->accepts('resend:' . $id, $method, $post)) {
+            try {
+                $this->client->resendValidationEmail(Token::parse($record->token));
+                $flash = ['title' => 'The approval e-mail was sent again', 'text' => 'It may take a few minutes to arrive. Look in the spam folder too.', 'tone' => 'success'];
+            } catch (GatewayException | InvalidTokenException $e) {
+                $flash = ['title' => 'The e-mail could not be sent again', 'text' => $e->getMessage(), 'tone' => 'danger', 'code' => TraceId::current()];
+            }
         } elseif (strtoupper($method) === 'POST' && ($post['do'] ?? '') === 'install' && $this->guard->accepts('install:' . $id, $method, $post)) {
             $install = true;
             if ($record->foreign !== null) {
