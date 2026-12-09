@@ -178,7 +178,31 @@ final class App
             ];
         }
 
-        return $this->view->render('cpanel/list', ['rows' => $rows, 'flash' => $flash, 'moved' => $this->store->isFromAnotherServer($data)]);
+        return $this->view->render('cpanel/list', ['rows' => $rows, 'flash' => $flash, 'moved' => $this->store->isFromAnotherServer($data), 'attention' => $this->attention($data)]);
+    }
+
+    /**
+     * What needs the owner now: the same occasions the alert e-mails are about, whether a mail went out or not
+     * (mails may be off or have no address). Shown at the top of the list, as cPanel's own notification bell
+     * takes no messages from plugins.
+     *
+     * @return array<int,array{id:string,title:string,text:string}>
+     */
+    private function attention(StoreData $data): array
+    {
+        if ($this->store->isFromAnotherServer($data)) {
+            return []; // the list says it in its own words
+        }
+        $out = [];
+        foreach ($data->all() as $record) {
+            $copy         = clone $record;
+            $copy->alerts = [];
+            foreach (\SslPlugin\Alert\Alerts::due($copy, $data, time()) as $message) {
+                $out[] = ['id' => $record->id, 'title' => $message['subject'], 'text' => (string)($message['lines'][1] ?? $message['lines'][0] ?? '')];
+            }
+        }
+
+        return array_slice($out, 0, 5);
     }
 
     /** @param array<string,mixed> $query */

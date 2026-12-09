@@ -27,6 +27,17 @@ $addUrl = $self . '?page=add';
 <?= $this->part('notice', $flash) ?>
 <?php endif; ?>
 
+<?php if (($attention ?? []) !== []): ?>
+<div class="sp-notice sp-notice--warning" role="alert">
+    <p class="sp-notice__title">Needs your attention</p>
+    <ul class="sp-bullets">
+<?php foreach ($attention as $item): ?>
+        <li><a href="<?= $e($self . '?page=view&id=' . rawurlencode($item['id'])) ?>"><?= $e($item['title']) ?></a><?php if ($item['text'] !== ''): ?><br><span class="sp-small"><?= $e($item['text']) ?></span><?php endif; ?></li>
+<?php endforeach; ?>
+    </ul>
+</div>
+<?php endif; ?>
+
 <?php if ($moved): ?>
 <?= $this->part('notice', [
     'tone'  => 'warning',

@@ -98,4 +98,19 @@ return [
         check(str_contains($app->handle('GET', [], []), '?page=activity'), 'link on the list');
         check(str_contains($app->handle('GET', ['page' => 'view', 'id' => $ids[0]], []), '?page=activity&amp;id=' . $ids[0]), 'link on the certificate page');
     },
+    'attention: the list names what needs the owner, whether an e-mail went out or not; nothing when all is well' => static function () use ($setup): void {
+        [$store, $app, $ids] = $setup();
+        check(!str_contains($app->handle('GET', [], []), 'Needs your attention'), 'all well: no banner');
+        $store->update(static function (StoreData $d) use ($ids): void {
+            $r               = $d->get($ids[0]);
+            $r->stage        = \SslPlugin\Order\Snapshot::STAGE_PENDING;
+            $r->pendingSince = time() - 2 * 86400;
+            $r->alerts       = ['stuck:' . $r->pendingSince => time() - 3600]; // the e-mail went out already
+            $d->put($r);
+        });
+        $html = $app->handle('GET', [], []);
+        check(str_contains($html, 'Needs your attention') && str_contains($html, 'The certificate for shop.example.tld is still waiting for validation'), 'the occasion');
+        check(str_contains($html, '?page=view&amp;id=' . $ids[0]), 'links to the certificate');
+        same(1, substr_count($html, 'still waiting for validation'), 'once');
+    },
 ];
