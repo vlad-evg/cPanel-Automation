@@ -205,7 +205,7 @@ final class Alerts
                 $gone
                     ? 'The certificate of ' . $name . ' expired on ' . View::date($expires) . ' and no new one could be installed. Visitors now see a security warning.'
                     : 'The certificate of ' . $name . ' expires on ' . View::date($expires) . ' and its replacement is not installed yet.',
-                $record->lastError !== '' ? 'What stands in the way: ' . $record->lastError : ($record->manage === 'elsewhere' ? 'Another system replaces this certificate; a new version is installed here once its private key is in cPanel.' : ''),
+                $record->lastError !== '' ? 'What stands in the way: ' . $record->lastError : ($record->manage === 'elsewhere' ? 'Another system replaces this certificate; a new version is installed here once its private key is in ' . \SslPlugin\Panel\PanelName::get() . '.' : ''),
                 'Please open the page of this certificate.',
             ]);
         }

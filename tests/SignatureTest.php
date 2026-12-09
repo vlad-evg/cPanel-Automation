@@ -20,6 +20,9 @@ $sign = static function ($key, string $message): string {
 
 return [
     'signature: a release signed with a trusted key passes, anything changed fails' => static function () use ($keyPair, $sign): void {
+        if (PHP_VERSION_ID < 80400) {
+            return; // Ed25519 in OpenSSL needs PHP 8.4 (cPanel's PHP); the DirectAdmin and Plesk plugins run older PHP and sign nothing
+        }
         check(Signature::available(), 'cPanel PHP 8.4 can check Ed25519');
         [$key, $public] = $keyPair();
         same(44, strlen($public), 'raw key as base64');
@@ -34,6 +37,11 @@ return [
         check(!Signature::verify($message, $sig, []), 'no trusted key: nothing passes');
     },
     'signature: broken signatures and keys are refused, never an error' => static function () use ($keyPair, $sign): void {
+        if (PHP_VERSION_ID < 80400) {
+            same(false, Signature::verify('x', 'eA==', [base64_encode(str_repeat('a', 32))]), 'below PHP 8.4 nothing passes, and nothing breaks');
+
+            return;
+        }
         [$key, $public] = $keyPair();
         $sig = $sign($key, 'x');
         check(!Signature::verify('x', '', [$public]), 'empty');
