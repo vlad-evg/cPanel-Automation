@@ -294,6 +294,12 @@ return [
         check(str_contains($html, 'could not be replaced') && str_contains($html, 'keeps using the current certificate'), 'reason and reassurance');
         check(!str_contains($html, '<b>not</b>'), 'the reason is escaped');
         same('key-old', $read($dir, $id)->keyId);
+
+        // a 502 (seen on TSS 2026-12-09, "pre-validated (recent dcv reuse)"): no promise of an automatic retry
+        $app  = new CpanelApp(new AccountStore($dir, 's'), new Client(new FakeTransport([$issued, new HttpResponse(502, '{"code":"GEX-4","message":"Unexpected validation method: pre-validated (recent dcv reuse)"}')]), new Environment(Environment::SANDBOX)), new Config(['environment' => 'sandbox']), $guard, $view, $cpanel($dir));
+        $html = $app->handle('POST', ['page' => 'reissue', 'id' => $id], [FormGuard::FIELD => $guard->token('reissue:' . $id), 'confirm' => '1']);
+        check(str_contains($html, 'did not accept the request right now') && !str_contains($html, 'tried again automatically'), 'try again later, by hand');
+        same('key-old', $read($dir, $id)->keyId);
     },
     'job: replaces a certificate near its end and swaps it in only when the new one is issued' => static function () use ($home, $add, $read, $cpanel, $issued, $running, $files, $old, $new, $posts): void {
         $dir  = $home();

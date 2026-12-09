@@ -213,7 +213,10 @@ final class Reissuer
             }
             // a clear "no": nothing was placed. The new key is no longer needed and goes with the next cleanup.
             throw $this->fail($recordId, new ReissueException(
-                'A new certificate could not be requested. ' . $e->getMessage(),
+                // "tried again automatically" (the general text) is not true for a replacement asked for by hand
+                'A new certificate could not be requested. ' . ($e->kind === GatewayException::KIND_UNAVAILABLE
+                    ? 'The certificate service did not accept the request right now; nothing was changed. Please try again later.'
+                    : $e->getMessage()),
                 strtoupper($e->kind) . ($e->httpCode ? '-' . $e->httpCode : '') . ' · ' . $trace,
             ));
         }
