@@ -103,6 +103,10 @@ final class Record
 
     /** since when the order has been waiting at the certificate authority (0 = it is not waiting) */
     public int $pendingSince = 0;
+    /** names still waiting for a file or DNS proof: name => {method, since, tried_at?} @var array<string,array<string,mixed>>|null */
+    public ?array $waits = null;
+    /** names switched to an approval e-mail because their DNS proof did not get through: name => {to, at} @var array<string,array<string,mixed>>|null */
+    public ?array $mailed = null;
     /** since when lastError has been set without a break (0 = no problem); kept by the alerts */
     public int $problemSince = 0;
     /** e-mail alerts already sent, by occasion key => when @var array<string,int>|null */
@@ -126,7 +130,7 @@ final class Record
         'reissue_tried_at' => 'reissueTriedAt', 'reissue_failures' => 'reissueFailures',
         'unseen_since' => 'unseenSince', 'files_seen_at' => 'filesSeenAt', 'foreign' => 'foreign', 'manage' => 'manage',
         'order_ends_at' => 'orderEndsAt', 'renews' => 'renews', 'replaced_by' => 'replacedBy', 'away' => 'away', 'choices' => 'choices', 'san' => 'san',
-        'pending_since' => 'pendingSince', 'problem_since' => 'problemSince', 'alerts' => 'alerts',
+        'pending_since' => 'pendingSince', 'waits' => 'waits', 'mailed' => 'mailed', 'problem_since' => 'problemSince', 'alerts' => 'alerts',
         'created_at' => 'createdAt', 'updated_at' => 'updatedAt', 'checked_at' => 'checkedAt', 'last_error' => 'lastError',
     ];
 

@@ -157,7 +157,7 @@ final class AccountJob
             }
 
             if ($snapshot->stage === Snapshot::STAGE_PENDING) {
-                $this->prover->prove($id, $snapshot, time() - $record->recheckedAt >= self::RECHECK_EVERY);
+                $this->prover->prove($id, $snapshot, time() - $record->recheckedAt >= self::RECHECK_EVERY, true);
             } elseif ($record->proofs !== null && in_array($snapshot->stage, [Snapshot::STAGE_ISSUED, Snapshot::STAGE_ENDED], true)) {
                 $this->prover->cleanup($id);
             }

@@ -19,6 +19,8 @@ use SslPlugin\View\View;
  *   order ends in 30 / 14 / 7 days, or has ended      -> renew with the hosting provider
  *   order cancelled or revoked while installed        -> ask the hosting provider
  *   validation waiting for more than a day            -> something has to be done by hand
+ *   DNS proof changed to an approval e-mail           -> open the e-mail and click the link
+ *   file proof not accepted after an hour             -> try a DNS record or an approval e-mail
  *   a problem that outlived two hours of retries      -> install or replacement keeps failing
  *   certificate replaced somewhere else               -> the owner has to decide
  *   certificate ends within 7 days and is not replaced
@@ -32,6 +34,8 @@ final class Alerts
 {
     /** validation may take this long before the owner is told */
     public const STUCK_AFTER = 86400;
+    /** a validation file may wait this long before the owner is advised to use another way */
+    public const FILE_SLOW_AFTER = 3600;
     /** a problem must outlive this (the job retries meanwhile) before the owner is told */
     public const PROBLEM_AFTER = 7200;
     /** a certificate that ends within this many days and has no successor is reported */
@@ -173,6 +177,25 @@ final class Alerts
                 'Open the page of this certificate: it shows for each name what is missing.',
                 $installed && $expires > $now ? 'Your website keeps using its current certificate (valid until ' . View::date($expires) . ').' : '',
             ]);
+        }
+
+        if ($record->stage === Snapshot::STAGE_PENDING && $record->foreign === null) {
+            $mailed = array_filter(is_array($record->mailed) ? $record->mailed : [], 'is_array');
+            if ($mailed !== []) {
+                $to = array_values(array_unique(array_map(static fn (array $m): string => (string)($m['to'] ?? ''), $mailed)));
+                $add('tomail:' . min(array_map(static fn (array $m): int => (int)($m['at'] ?? 0), $mailed)), 'The certificate for ' . $name . ' now waits for an approval e-mail', [
+                    'The DNS record that proves ' . (count($mailed) === 1 ? (string)array_key_first($mailed) . ' is' : implode(', ', array_keys($mailed)) . ' are') . ' yours has not been confirmed by the certificate authority in time. To get the certificate issued, the way was changed to an approval e-mail.',
+                    'The e-mail went to ' . implode(', ', $to) . '. Open it and click the link in it.',
+                    'No such mailbox, or you prefer the DNS record? Open the page of this certificate and choose "Use another way to prove this name": another address, a file or the DNS record again.',
+                ]);
+            }
+            $slow = array_filter(is_array($record->waits) ? $record->waits : [], static fn (mixed $w): bool => is_array($w) && ($w['method'] ?? '') === 'http' && $now - (int)($w['since'] ?? $now) >= self::FILE_SLOW_AFTER);
+            if ($slow !== [] && $now - $record->pendingSince < self::STUCK_AFTER) {
+                $add('slow:' . min(array_map(static fn (array $w): int => (int)($w['since'] ?? 0), $slow)), 'The certificate for ' . $name . ' is waiting longer than usual', [
+                    'The validation file for ' . implode(', ', array_keys($slow)) . ' has not been accepted by the certificate authority yet. This usually takes minutes. The domain may point to another server, or a redirect, a proxy or a firewall keeps the file from being read.',
+                    'You can prove the name another way: open the page of this certificate and choose "Use another way to prove this name", then a DNS record or an approval e-mail.',
+                ]);
+            }
         }
 
         // about to expire with nothing on the way; the last certificate of an order is covered by the renewal mails

@@ -28,6 +28,17 @@ final class Prover
 {
     /** the authority is not asked more often than this (seconds), unless a new proof was just placed */
     public const RECHECK_EVERY = 120;
+    /**
+     * A file or a DNS record is the first way to prove a name. A DNS proof that has not got through after this
+     * long is changed to an approval e-mail by the background job, once per name; the owner is told by e-mail.
+     */
+    public const DNS_TO_EMAIL_AFTER          = 8 * 3600;
+    public const WILDCARD_DNS_TO_EMAIL_AFTER = 65 * 60;
+    /** a refused change to e-mail is not tried again sooner than this */
+    public const EMAIL_RETRY = 3600;
+    /** the mailbox the approval e-mail goes to when the plugin changes the way by itself */
+    public const FALLBACK_BOX = 'admin';
+    private const CHANGED_NOTE = 'The DNS record was not confirmed in time, so we changed the way to an approval e-mail.';
 
     public const STATE_PROVEN  = 'proven';
     /** the proof is in place, the authority has not confirmed it yet */
@@ -52,15 +63,19 @@ final class Prover
 
     /**
      * @param bool $ask the customer pressed "check again": ask the authority even when nothing new was placed
+     * @param bool $fallback the background job: a DNS proof that waited too long is changed to an approval e-mail
      * @return array{names:array<int,array<string,mixed>>,asked:bool,note:string}
      */
-    public function prove(string $recordId, Snapshot $snapshot, bool $ask = false): array
+    public function prove(string $recordId, Snapshot $snapshot, bool $ask = false, bool $fallback = false): array
     {
         $record = $this->store->read()->get($recordId);
         if ($record === null || $snapshot->stage !== Snapshot::STAGE_PENDING) {
             return ['names' => [], 'asked' => false, 'note' => ''];
         }
         $proofs  = $record->proofs ?? [];
+        $waits   = $record->waits ?? [];
+        $mailed  = $record->mailed ?? [];
+        $now     = time();
         $rows    = [];
         $fresh   = false;
         $open    = [];
@@ -72,6 +87,14 @@ final class Prover
             } elseif ($domain->method === DomainState::METHOD_EMAIL) {
                 $row['state'] = self::STATE_EMAIL;
                 $row['email'] = $domain->email;
+                if (isset($mailed[$domain->name]) && ($domain->email === '' || $domain->email === ($mailed[$domain->name]['to'] ?? ''))) {
+                    $row['note'] = self::CHANGED_NOTE;
+                }
+            } elseif ($domain->method === DomainState::METHOD_DNS && $fallback && ($to = $this->toEmail($record, $domain, $waits, $mailed, $now)) !== '') {
+                $row['method'] = DomainState::METHOD_EMAIL;
+                $row['state']  = self::STATE_EMAIL;
+                $row['email']  = $to;
+                $row['note']   = self::CHANGED_NOTE;
             } elseif ($domain->method === DomainState::METHOD_DNS) {
                 $proof = $this->dnsProof($domain, $row);
                 $fresh = $this->remember($proofs, $domain->name, $proof) || $fresh;
@@ -85,6 +108,13 @@ final class Prover
             }
             if ($row['state'] === self::STATE_PLACED || $row['state'] === self::STATE_MANUAL) {
                 $open[] = $domain->name;
+            }
+            // since when this name has been waiting for a file or a DNS proof
+            $way = $row['method'] === DomainState::METHOD_DNS ? 'dns' : ($row['method'] === DomainState::METHOD_HTTP || $row['method'] === DomainState::METHOD_HTTPS ? 'http' : '');
+            if ($way === '' || $row['state'] === self::STATE_PROVEN || $row['state'] === self::STATE_EMAIL) {
+                unset($waits[$domain->name]);
+            } elseif (($waits[$domain->name]['method'] ?? '') !== $way) {
+                $waits[$domain->name] = ['method' => $way, 'since' => $now];
             }
             $rows[] = $row;
         }
@@ -107,11 +137,14 @@ final class Prover
             }
         }
 
-        if ($fresh || $last !== $record->recheckedAt || ($record->proofs ?? []) !== $proofs) {
-            $this->store->update(static function (StoreData $data) use ($recordId, $proofs, $last): void {
+        $waits = array_intersect_key($waits, array_flip(array_map(static fn (DomainState $d): string => $d->name, $snapshot->domains)));
+        if ($fresh || $last !== $record->recheckedAt || ($record->proofs ?? []) !== $proofs || ($record->waits ?? []) !== $waits || ($record->mailed ?? []) !== $mailed) {
+            $this->store->update(static function (StoreData $data) use ($recordId, $proofs, $last, $waits, $mailed): void {
                 $current = $data->get($recordId);
                 if ($current !== null) {
                     $current->proofs      = $proofs === [] ? null : $proofs;
+                    $current->waits       = $waits === [] ? null : $waits;
+                    $current->mailed      = $mailed === [] ? null : $mailed;
                     $current->recheckedAt = $last;
                     $data->put($current);
                 }
@@ -145,6 +178,42 @@ final class Prover
                 $data->put($current);
             }
         });
+    }
+
+    /**
+     * Changes a name whose DNS proof has waited too long to an approval e-mail. Once per name: a customer who
+     * goes back to a DNS record afterwards is left alone.
+     *
+     * @param array<string,array<string,mixed>> $waits
+     * @param array<string,array<string,mixed>> $mailed
+     * @return string the address the approval e-mail goes to, '' when nothing was changed
+     */
+    private function toEmail(Record $record, DomainState $domain, array &$waits, array &$mailed, int $now): string
+    {
+        $name  = $domain->name;
+        $wait  = $waits[$name] ?? null;
+        $limit = str_starts_with($name, '*.') ? self::WILDCARD_DNS_TO_EMAIL_AFTER : self::DNS_TO_EMAIL_AFTER;
+        if (isset($mailed[$name]) || !is_array($wait) || ($wait['method'] ?? '') !== 'dns' || $now - (int)($wait['since'] ?? $now) < $limit
+            || $now - (int)($wait['tried_at'] ?? 0) < self::EMAIL_RETRY) {
+            return '';
+        }
+        $waits[$name]['tried_at'] = $now;
+        try {
+            $wildcard = str_starts_with($name, '*.');
+            $zone     = $wildcard || $this->domains->owner($name) !== null ? (string)($this->dns->authority($wildcard ? substr($name, 2) : $name)['zone'] ?? '') : '';
+            $all      = Approvers::of($name, $zone);
+            if ($all === []) {
+                return '';
+            }
+            // the shortest domain on the list: the domain itself, where such a mailbox is most likely to exist
+            $to = self::FALLBACK_BOX . substr((string)end($all), (int)strpos((string)end($all), '@'));
+            $this->client->changeValidation(Token::parse($record->token), $name, $to);
+        } catch (GatewayException | \SslPlugin\Gateway\InvalidTokenException | \SslPlugin\Panel\PanelException $e) {
+            return ''; // tried again in an hour; the DNS proof stays as it is meanwhile
+        }
+        $mailed[$name] = ['to' => $to, 'at' => $now];
+
+        return $to;
     }
 
     /**

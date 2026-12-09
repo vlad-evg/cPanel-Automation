@@ -68,6 +68,10 @@ final class Redeemer
         $record->checkedAt    = time();
         // how long it has been waiting, so the owner can be told when validation does not get through
         $record->pendingSince = $record->stage === Snapshot::STAGE_PENDING ? ($record->pendingSince > 0 ? $record->pendingSince : time()) : 0;
+        if ($record->stage !== Snapshot::STAGE_PENDING) {
+            $record->waits  = null;
+            $record->mailed = null;
+        }
         if ($snapshot->productId !== '') {
             $record->productId = $snapshot->productId;
         }

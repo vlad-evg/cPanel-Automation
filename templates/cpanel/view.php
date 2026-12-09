@@ -181,6 +181,9 @@ $renewBtns  = ($renewal['url'] !== '' ? '<a class="sp-btn sp-btn--primary" href=
                     </div>
 <?php elseif ($name['proven'] !== true && $name['state'] === 'email'): ?>
                     <div class="sp-proof">
+<?php if (($name['note'] ?? '') !== ''): ?>
+                        <p class="sp-proof__warn"><?= $e($name['note']) ?></p>
+<?php endif; ?>
                         <p>An approval e-mail was sent<?= ($name['email'] ?? '') !== '' ? ' to ' . $e($name['email']) : '' ?>. Open it and follow the link to approve the certificate.</p>
                     </div>
 <?php endif; ?>
