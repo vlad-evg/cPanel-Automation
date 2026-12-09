@@ -183,4 +183,17 @@ return [
         check(str_contains($html, 'A new certificate was requested'), 'sent after the confirmation');
         same(['shop.example.tld', 'blog.example.tld'], array_column($sent($t2)['submitted_alternative_names'], 'name'));
     },
+    'reissue names: on a multi-name order the www. address is offered first and can be added' => static function () use ($home, $add, $app, $form, $flow, $sent): void {
+        $dir  = $home();
+        $page = $app($dir, new FakeTransport([]))->handle('GET', ['page' => 'reissue', 'id' => $add($dir)], []);
+        check(str_contains($page, 'value="www.example.tld"'), 'offered');
+        check(strpos($page, 'value="www.example.tld"') < strpos($page, 'value="blog.example.tld"'), 'first');
+        $one = $app($dir, new FakeTransport([]))->handle('GET', ['page' => 'reissue', 'id' => $add($dir, ['single' => 0, 'wildcard' => 0])], []);
+        check(!str_contains($one, 'value="www.example.tld"'), 'not on a single-name order');
+
+        $id = $add($dir);
+        $t  = new FakeTransport($flow(['example.tld', 'shop.example.tld', 'www.example.tld']));
+        $app($dir, $t)->handle('POST', ['page' => 'reissue', 'id' => $id], $form($id, ['shop.example.tld', 'www.example.tld']));
+        same(['shop.example.tld', 'www.example.tld'], array_column((array)($sent($t)['submitted_alternative_names'] ?? []), 'name'), 'sent as an extra name');
+    },
 ];

@@ -45,6 +45,7 @@ $tones = ['success' => 'success', 'warning' => 'warning', 'danger' => 'danger', 
         </div>
         <p class="sp-lead"><?= $e($status->text) ?></p>
     </div>
+    <a class="sp-btn" href="<?= $e($self . '?page=activity&id=' . rawurlencode($id)) ?>">Activity</a>
 </div>
 
 <?php if (($flash ?? null) !== null): ?>

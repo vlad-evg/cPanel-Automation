@@ -30,6 +30,7 @@ $san      = isset($san) && is_array($san) ? $san : null;
 $extras   = $san === null ? null : (int)($san['single'] ?? 0);
 $extraNames = isset($extraNames) && is_array($extraNames) ? array_values(array_filter($extraNames, 'is_string')) : [];
 $offerMore = (count($domains) > 1 || $extraNames !== []) && ($extras === null || $extras > 0);
+$wwwOn    = $val('www') === '1' || in_array('www.' . $chosen, $more, true);
 $tooMany  = $extras !== null && count($more) > $extras && !isset($errors['more']);
 ?>
 <a class="sp-back" href="<?= $e($self . '?page=view&id=' . rawurlencode($id)) ?>">&larr; Back</a>
@@ -95,7 +96,15 @@ $tooMany  = $extras !== null && count($more) > $extras && !isset($errors['more']
                 </li>
 <?php endforeach; ?>
             </ul>
+<?php if ($extras !== null && $extras > 0): ?>
+            <label class="sp-check">
+                <input type="checkbox" name="www" value="1"<?= $wwwOn ? ' checked' : '' ?>>
+                <span>Also protect the <strong>www.</strong> address of the domain</span>
+            </label>
+            <p class="sp-help">Your order includes <?= $e(\SslPlugin\Order\EnrollRequest::count($extras, 'extra name')) ?> besides the domain; the www. address uses one of them.<?= !$offerMore ? ' This account has no other domains to add.' : '' ?></p>
+<?php else: ?>
             <p class="sp-help">The <strong>www.</strong> address of the domain is included automatically.<?= $extras === 0 ? ' Your certificate protects this one domain.' : '' ?></p>
+<?php endif; ?>
         </div>
     </div>
 

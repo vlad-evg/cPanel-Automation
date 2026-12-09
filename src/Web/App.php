@@ -35,7 +35,9 @@ use SslPlugin\Store\AccountStore;
 use SslPlugin\Store\Record;
 use SslPlugin\Store\StoreData;
 use SslPlugin\Store\StoreException;
+use SslPlugin\Support\ActivityLog;
 use SslPlugin\Support\TraceId;
+use SslPlugin\View\Activity;
 use SslPlugin\View\Status;
 use SslPlugin\View\View;
 
@@ -51,6 +53,7 @@ use SslPlugin\View\View;
  *   ?page=view&id=    one certificate (POST with do=remove takes it off the list, do=check asks for validation again,
  *                     do=resend sends the approval e-mails again)
  *   ?page=proof&id=&name= prove one name another way (file, DNS record, approval e-mail)
+ *   ?page=activity    what was done for the account's certificates, newest first (&problems=1, &id= one certificate)
  */
 final class App
 {
@@ -145,6 +148,7 @@ final class App
                 'renew' => $this->renew($method, is_string($query['id'] ?? null) ? $query['id'] : '', $post),
                 'view'  => $this->show($method, is_string($query['id'] ?? null) ? $query['id'] : '', $post),
                 'proof' => $this->proof($method, is_string($query['id'] ?? null) ? $query['id'] : '', is_string($query['name'] ?? null) ? strtolower($query['name']) : '', $post),
+                'activity' => $this->activity($query),
                 'download' => $this->show('GET', is_string($query['id'] ?? null) ? $query['id'] : '', [], $this->downloadProblem),
                 default => $this->list(),
             };
@@ -175,6 +179,30 @@ final class App
         }
 
         return $this->view->render('cpanel/list', ['rows' => $rows, 'flash' => $flash, 'moved' => $this->store->isFromAnotherServer($data)]);
+    }
+
+    /** @param array<string,mixed> $query */
+    private function activity(array $query): string
+    {
+        $data         = $this->store->read();
+        $certificates = [];
+        foreach ($data->all() as $record) {
+            try {
+                $certificates[Token::parse($record->token)->masked()] = ['id' => $record->id, 'name' => $record->names[0] ?? ''];
+            } catch (\Throwable) {
+                // a record without a readable token has no calls to match
+            }
+        }
+        $id       = is_string($query['id'] ?? null) && $data->get($query['id']) !== null ? $query['id'] : '';
+        $problems = ($query['problems'] ?? '') === '1';
+        $entries  = array_reverse((new ActivityLog($this->store->directory()))->recent(2000));
+
+        return $this->view->render('cpanel/activity', [
+            'rows'     => Activity::rows($entries, $certificates, $problems, $id),
+            'problems' => $problems,
+            'id'       => $id,
+            'certName' => $id !== '' ? (string)($data->get($id)->names[0] ?? '') : '',
+        ]);
     }
 
     /** @param array<string,mixed> $post */
@@ -245,6 +273,8 @@ final class App
             'renewing' => '',
             'san'      => $record->san,
         ];
+        // on an order with extra names the www. address is one of them: ticked unless the customer unticks it
+        $state['values']['www'] = (int)($record->san['single'] ?? 0) > 0 ? '1' : '';
         // a renewal starts from the settings of the certificate it renews
         $old = $record->renews !== '' ? $this->store->read()->get($record->renews) : null;
         if ($old !== null) {
@@ -256,7 +286,7 @@ final class App
         }
 
         // what was typed comes back into the form if anything is wrong
-        foreach (['domain', 'wildcard', 'key_type', 'proof', 'first_name', 'last_name', 'email', 'phone'] as $field) {
+        foreach (['domain', 'wildcard', 'www', 'key_type', 'proof', 'first_name', 'last_name', 'email', 'phone'] as $field) {
             $state['values'][$field] = is_string($post[$field] ?? null) ? mb_substr(trim($post[$field]), 0, 200) : '';
         }
         $state['values']['more'] = array_values(array_filter((array)($post['more'] ?? []), 'is_string'));
@@ -417,7 +447,7 @@ final class App
             'san'        => $san,
             'current'    => $current,
             'more'       => $current,
-            'choices'    => $domains === null ? [] : $this->nameChoices($domains, $main, $current),
+            'choices'    => $domains === null ? [] : $this->nameChoices($domains, $main, $current, $san),
             'errors'     => [],
             'warnings'   => [],
             'notes'      => [],
@@ -494,9 +524,13 @@ final class App
      * @param string[] $current
      * @return string[]
      */
-    private function nameChoices(\SslPlugin\Panel\Domains $domains, string $main, array $current): array
+    private function nameChoices(\SslPlugin\Panel\Domains $domains, string $main, array $current, ?array $san = null): array
     {
         $all = array_map(static fn (array $d): string => strtolower((string)($d['name'] ?? '')), $domains->all());
+        // on an order with extra names the www. address is not included on its own: offer it first
+        if ((int)($san['single'] ?? 0) > 0 && $main !== '' && !str_starts_with($main, '*.') && !str_starts_with($main, 'www.')) {
+            array_unshift($all, 'www.' . $main);
+        }
         if (method_exists($domains, 'extraNames')) {
             $all = array_merge($all, array_map('strtolower', array_map('strval', $domains->extraNames())));
         }
