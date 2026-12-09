@@ -69,7 +69,7 @@ final class DomainState
             $value,
             $dnsHost,
             $dnsType,
-            $method === self::METHOD_EMAIL ? (string)($validation['email'] ?? $row['email'] ?? (str_contains($raw, '@') ? $raw : '')) : '',
+            $method === self::METHOD_EMAIL ? strtolower((string)($validation['email'] ?? $row['email'] ?? (str_contains($raw, '@') ? $raw : (str_contains($value, '@') && !str_contains($value, ' ') ? $value : '')))) : '',
             is_bool($row['approved'] ?? null) ? $row['approved'] : null,
         );
     }

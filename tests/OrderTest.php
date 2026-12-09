@@ -79,6 +79,7 @@ return [
         same(DomainState::METHOD_EMAIL, $mail->method);
         same('admin@example.tld', $mail->email);
         check(!$mail->isAutomatic(), 'e-mail needs the customer');
+        same('admin@a.tld', DomainState::fromGateway(['name' => 'a.tld', 'method' => 'email', 'validation' => ['value' => 'Admin@a.tld'], 'approved' => false])->email, 'the address given as the proof value');
 
         check(DomainState::fromGateway(['name' => 'a.tld', 'method' => 'https', 'approved' => true])->isValidated(), 'approved: true is proven');
         check(DomainState::fromGateway(['name' => 'a.tld', 'status' => 'validated'])->isValidated(), 'a status word works when there is no yes / no');
