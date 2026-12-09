@@ -11,6 +11,10 @@ namespace SslPlugin\Panel;
  *
  * A website that sends every visitor to HTTPS is followed there once (same host, same path), as the
  * certificate authorities do; the certificate it shows on the way is not judged, it is about to be replaced.
+ *
+ * The file is read with a Range (the first 4 KB is all it takes). (Open)LiteSpeed answers a Range request for a
+ * file changed in the last second with 412 Precondition Failed, and the look comes right after the file is
+ * written, so a 412 is asked again once without the Range.
  */
 final class WebLook
 {
@@ -21,8 +25,14 @@ final class WebLook
             return null;
         }
         [$code, $body, $next] = self::get($url, false);
+        if ($code === 412) {
+            [$code, $body, $next] = self::get($url, false, false);
+        }
         if ($code >= 301 && $code <= 308 && $next === 'https://' . $part[1] . $part[2]) {
             [$code, $body] = self::get($next, true);
+            if ($code === 412) {
+                [$code, $body] = self::get($next, true, false);
+            }
         }
         if ($body === null || $code === 0 || $code >= 500) {
             return null;
@@ -32,7 +42,7 @@ final class WebLook
     }
 
     /** @return array{0:int,1:?string,2:string} status, content (null when the call failed), where it points on */
-    private static function get(string $url, bool $secure): array
+    private static function get(string $url, bool $secure, bool $range = true): array
     {
         $curl = curl_init($url);
         curl_setopt_array($curl, [
@@ -42,8 +52,9 @@ final class WebLook
             CURLOPT_TIMEOUT        => 5,
             CURLOPT_PROTOCOLS      => $secure ? CURLPROTO_HTTPS : CURLPROTO_HTTP,
             CURLOPT_USERAGENT      => 'validation-self-check',
-            CURLOPT_RANGE          => '0-4095',
         ]);
+        // without the Range a validation file is still tiny: a page of more than 64 KB is not read in full
+        curl_setopt($curl, $range ? CURLOPT_RANGE : CURLOPT_MAXFILESIZE, $range ? '0-4095' : 65536);
         if ($secure) {
             curl_setopt_array($curl, [CURLOPT_SSL_VERIFYPEER => false, CURLOPT_SSL_VERIFYHOST => 0]);
         }
