@@ -8,6 +8,7 @@ use SslPlugin\Cpanel\KeyService;
 use SslPlugin\Cpanel\ProofDns;
 use SslPlugin\Cpanel\ProofFile;
 use SslPlugin\Cpanel\SiteCertificates;
+use SslPlugin\Cpanel\Uapi;
 use SslPlugin\Gateway\Client;
 use SslPlugin\Gateway\Environment;
 use SslPlugin\Gateway\HttpResponse;
@@ -102,7 +103,7 @@ $add = static function (string $dir, string $server = 's', ?callable $more = nul
     return $record->id;
 };
 $read = static fn (string $dir, string $id, string $server = 's'): Record => (new AccountStore($dir, $server))->read()->get($id);
-$job  = static function (string $dir, FakeUapi $uapi, FakeTransport $transport, string $server = 's'): AccountJob {
+$job  = static function (string $dir, Uapi $uapi, FakeTransport $transport, string $server = 's'): AccountJob {
     $store  = new AccountStore($dir, $server);
     $client = new Client($transport, new Environment(Environment::SANDBOX));
     $keys   = new KeyService($uapi);
@@ -205,6 +206,42 @@ return [
         $record = $read($dir, $id);
         check($record->installed !== null, 'installed with the key that was found here');
         same(['example.tld'], $record->names);
+    },
+    'website gone: a key that left with its website is not "replaced somewhere else", and the certificate returns with the website' => static function () use ($home, $add, $read, $cpanel, $job, $issued, $files, $other): void {
+        $dir = $home();
+        $id  = $add($dir, 's', static function (Record $r): void {
+            $r->installed = null; // the look at the websites found it gone
+        });
+        // the website belongs to somebody else now, and the panel kept the key with it
+        $gone = new class($cpanel($dir)) implements Uapi {
+            public function __construct(private Uapi $inner)
+            {
+            }
+
+            public function call(string $module, string $function, array $arguments = []): mixed
+            {
+                return $module . '::' . $function === 'DomainInfo::domains_data'
+                    ? [['domain' => 'other.tld', 'type' => 'main_domain', 'documentroot' => '/nowhere']]
+                    : $this->inner->call($module, $function, $arguments);
+            }
+        };
+        $job($dir, $gone, new FakeTransport([$issued, $files($other)]))->run();
+        $record = $read($dir, $id);
+        check($record->foreign === null, 'no decision is asked for');
+        check(str_contains($record->lastError, 'not part of this account'), 'it says why: ' . $record->lastError);
+        check($record->installed === null && Installer::due($record), 'and it is tried again');
+
+        // the website is back, with its key
+        (new AccountStore($dir, 's'))->update(static function (StoreData $d) use ($id): void {
+            $r                 = $d->get($id);
+            $r->installTriedAt = 0;
+            $d->put($r);
+        });
+        $uapi = $cpanel($dir, ['key-back' => $other['key']]);
+        $job($dir, $uapi, new FakeTransport([$issued, $files($other)]))->run();
+        $record = $read($dir, $id);
+        same($other['cert'], $uapi->state['served']);
+        check($record->installed !== null && $record->lastError === '', 'installed again by itself');
     },
     'takeover: once the private key is uploaded to cPanel the certificate is installed with it' => static function () use ($home, $add, $read, $cpanel, $app, $form, $elsewhere, $issued, $files, $other, $job): void {
         $dir = $home();

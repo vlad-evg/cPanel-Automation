@@ -211,10 +211,54 @@ final class Installer
         }
         $found = $this->keys->findKeyFor($certificates);
         if ($found === null) {
+            if (!$this->anyWebsiteHere($record, $certificates)) {
+                // Not "replaced somewhere else": the website itself is no longer in this account (removed, or
+                // given to another customer, where the panel keeps keys with the website). Nothing to decide;
+                // the regular run tries again and installs it once the website is here.
+                $this->change($record->id, static function (Record $r): void {
+                    $r->foreign = null;
+                });
+                throw new InstallException('The website of this certificate is not part of this account, so the certificate is not installed here. It is installed by itself once the website is here again.');
+            }
+
             return [null, '', ''];
         }
 
         return [CertBundle::fromFiles($files, $found['text']), $found['text'], $found['id']];
+    }
+
+    /**
+     * Does any name of the order or of its certificate belong to a website of this account. True when no name
+     * is known at all, so nothing changes for such an order.
+     *
+     * @param string[] $certificates PEM
+     */
+    private function anyWebsiteHere(Record $record, array $certificates): bool
+    {
+        $names = array_map('strtolower', array_map('strval', $record->names));
+        foreach ($certificates as $pem) {
+            $data = @openssl_x509_parse($pem);
+            if (!is_array($data) || str_contains((string)($data['extensions']['basicConstraints'] ?? ''), 'CA:TRUE')) {
+                continue;
+            }
+            foreach (explode(',', (string)($data['extensions']['subjectAltName'] ?? '')) as $entry) {
+                $entry = trim($entry);
+                if (stripos($entry, 'DNS:') === 0) {
+                    $names[] = strtolower(substr($entry, 4));
+                }
+            }
+        }
+        $names = array_values(array_unique(array_filter($names)));
+        if ($names === []) {
+            return true;
+        }
+        foreach ($names as $name) {
+            if ($this->domains->owner($name) !== null) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /** The order's certificate belongs to a key that is not on this server: note it and leave the decision to the owner. */
