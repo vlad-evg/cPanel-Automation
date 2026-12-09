@@ -1,0 +1,50 @@
+<?php
+
+declare(strict_types=1);
+
+use SslPlugin\Update\Signature;
+use SslPlugin\Update\TrustedKeys;
+
+// CP-38: Ed25519 signatures of release files, checked through OpenSSL (cPanel's PHP has no sodium)
+$keyPair = static function (): array {
+    $key = openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_ED25519]);
+    $pem = openssl_pkey_get_details($key)['key'];
+
+    return [$key, (string)Signature::rawKey($pem)];
+};
+$sign = static function ($key, string $message): string {
+    openssl_sign($message, $sig, $key, 0);
+
+    return base64_encode($sig);
+};
+
+return [
+    'signature: a release signed with a trusted key passes, anything changed fails' => static function () use ($keyPair, $sign): void {
+        check(Signature::available(), 'cPanel PHP 8.4 can check Ed25519');
+        [$key, $public] = $keyPair();
+        same(44, strlen($public), 'raw key as base64');
+        $message = '{"product":"sslplugin","version":"1.2.3","sha256":"' . hash('sha256', 'package') . '"}';
+        $sig     = $sign($key, $message);
+        check(Signature::verify($message, $sig, [$public]), 'signed by the trusted key');
+        check(!Signature::verify($message . ' ', $sig, [$public]), 'one byte more');
+        check(!Signature::verify(str_replace('1.2.3', '1.2.4', $message), $sig, [$public]), 'another version');
+        [, $other] = $keyPair();
+        check(!Signature::verify($message, $sig, [$other]), 'signed by a key that is not trusted');
+        check(Signature::verify($message, $sig, [$other, $public]), 'one of several trusted keys (key replacement)');
+        check(!Signature::verify($message, $sig, []), 'no trusted key: nothing passes');
+    },
+    'signature: broken signatures and keys are refused, never an error' => static function () use ($keyPair, $sign): void {
+        [$key, $public] = $keyPair();
+        $sig = $sign($key, 'x');
+        check(!Signature::verify('x', '', [$public]), 'empty');
+        check(!Signature::verify('x', 'not base64!', [$public]), 'not base64');
+        check(!Signature::verify('x', base64_encode(substr((string)base64_decode($sig), 0, 63)), [$public]), 'short');
+        check(!Signature::verify('x', $sig, ['', 'abc', base64_encode(str_repeat('a', 31)), $sig]), 'keys of the wrong size');
+        same(null, Signature::pem(base64_encode(str_repeat('a', 33))));
+        same(null, Signature::rawKey("-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE\n-----END PUBLIC KEY-----"), 'not an Ed25519 key');
+        same($public, Signature::rawKey((string)Signature::pem($public)), 'PEM and raw forms agree');
+    },
+    'signature: no release key is shipped yet, so every update is refused' => static function (): void {
+        same([], TrustedKeys::KEYS);
+    },
+];
