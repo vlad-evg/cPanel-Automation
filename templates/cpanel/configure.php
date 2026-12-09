@@ -68,7 +68,7 @@ $tooMany  = $extras !== null && count($more) > $extras && !isset($errors['more']
             <li class="sp-muted"><?= $e($n['text']) ?></li>
 <?php endforeach; ?>
         </ul>
-        <p class="sp-notice__text">Fix it and send the form again, or tick &ldquo;Place the order anyway&rdquo; below.</p>
+        <p class="sp-notice__text">Fix it and send the form again, or tick &ldquo;Place the order anyway&rdquo; below. A change in DNS made a moment ago can take a while (up to the record's lifetime) to be seen here.</p>
 </div>
 <?php endif; ?>
 
