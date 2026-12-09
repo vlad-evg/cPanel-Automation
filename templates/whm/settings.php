@@ -99,6 +99,25 @@ $problem = static fn (string $key): string => isset($errors[$key]) ? '<p class="
     </div>
 
     <div class="sp-card">
+        <div class="sp-card__head"><h2 class="sp-subtitle">Validation</h2></div>
+        <div class="sp-card__body sp-stack">
+            <p class="sp-help sp-help--top">A file on the website or a DNS record proves a domain. When a DNS record is not confirmed by the certificate authority in time, the name is changed to an approval e-mail (to admin@ the domain) and the customer is told. A file is never changed by itself.</p>
+            <div>
+                <label class="sp-label" for="sp-dns-hours">Change a DNS record to an approval e-mail after (hours)</label>
+                <input class="sp-input sp-input--short<?= $bad('dns_email_hours') ?>" id="sp-dns-hours" name="dns_email_hours" type="number" min="0" max="72" step="1" value="<?= $e($values['dns_email_hours'] ?? '8') ?>">
+                <?= $problem('dns_email_hours') ?>
+                <p class="sp-help">8 by default. 0 = never.</p>
+            </div>
+            <div>
+                <label class="sp-label" for="sp-wild-minutes">The same for a wildcard name, after (minutes)</label>
+                <input class="sp-input sp-input--short<?= $bad('wildcard_dns_email_minutes') ?>" id="sp-wild-minutes" name="wildcard_dns_email_minutes" type="number" min="0" max="4320" step="1" value="<?= $e($values['wildcard_dns_email_minutes'] ?? '65') ?>">
+                <?= $problem('wildcard_dns_email_minutes') ?>
+                <p class="sp-help">65 by default. 0 = never. A wildcard name cannot be proven with a file, so it gets less time.</p>
+            </div>
+        </div>
+    </div>
+
+    <div class="sp-card">
         <div class="sp-card__head"><h2 class="sp-subtitle">Test mode</h2></div>
         <div class="sp-card__body">
             <label class="sp-check">

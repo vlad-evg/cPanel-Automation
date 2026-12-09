@@ -58,6 +58,8 @@ final class Prover
         private readonly ProofFiles $files,
         private readonly ProofZones $dns,
         private readonly ?\Closure $fetch = null,
+        /** the hosting provider's waiting times; without it the defaults below apply */
+        private readonly ?\SslPlugin\Config $config = null,
     ) {
     }
 
@@ -192,8 +194,10 @@ final class Prover
     {
         $name  = $domain->name;
         $wait  = $waits[$name] ?? null;
-        $limit = str_starts_with($name, '*.') ? self::WILDCARD_DNS_TO_EMAIL_AFTER : self::DNS_TO_EMAIL_AFTER;
-        if (isset($mailed[$name]) || !is_array($wait) || ($wait['method'] ?? '') !== 'dns' || $now - (int)($wait['since'] ?? $now) < $limit
+        $limit = str_starts_with($name, '*.')
+            ? ($this->config?->wildcardDnsToEmailAfter() ?? self::WILDCARD_DNS_TO_EMAIL_AFTER)
+            : ($this->config?->dnsToEmailAfter() ?? self::DNS_TO_EMAIL_AFTER);
+        if ($limit <= 0 || isset($mailed[$name]) || !is_array($wait) || ($wait['method'] ?? '') !== 'dns' || $now - (int)($wait['since'] ?? $now) < $limit
             || $now - (int)($wait['tried_at'] ?? 0) < self::EMAIL_RETRY) {
             return '';
         }

@@ -162,7 +162,7 @@ try {
                 $files,
                 $client,
                 new Enroller($client, $files, $keys),
-                new Prover($client, $files, $sites, new ProofFile(dirname($files->directory())), new ProofDns($uapi)),
+                new Prover($client, $files, $sites, new ProofFile(dirname($files->directory())), new ProofDns($uapi), null, Config::load()),
                 new Installer($client, $files, $keys, $sites, new SiteCertificates($uapi)),
                 $keys,
                 new Reissuer($client, $files, $keys),

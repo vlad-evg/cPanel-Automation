@@ -79,6 +79,26 @@ final class Config
         return \SslPlugin\Alert\SendmailMailer::address((string)($this->data['alert_copy'] ?? ''));
     }
 
+    /**
+     * How long a DNS record may wait for the certificate authority before the name is changed to an approval
+     * e-mail, in seconds; 0 = never changed by itself. Set in hours, 8 unless the hosting provider chose otherwise.
+     */
+    public function dnsToEmailAfter(): int
+    {
+        return self::whole($this->data['dns_email_hours'] ?? null, 8, 72) * 3600;
+    }
+
+    /** The same for a wildcard name, which has no other automatic way. Set in minutes, 65 by default; 0 = never. */
+    public function wildcardDnsToEmailAfter(): int
+    {
+        return self::whole($this->data['wildcard_dns_email_minutes'] ?? null, 65, 4320) * 60;
+    }
+
+    private static function whole(mixed $value, int $default, int $max): int
+    {
+        return is_string($value) && preg_match('/^[0-9]{1,4}$/', $value) && (int)$value <= $max ? (int)$value : $default;
+    }
+
     public function supportUrl(): string
     {
         $url = (string)($this->data['support_url'] ?? '');

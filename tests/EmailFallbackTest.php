@@ -36,7 +36,7 @@ $order = static fn (array $domains, string $status = 'pending'): Snapshot
     => Snapshot::fromGateway(['order' => ['id' => 7, 'status' => $status], 'items' => [['type' => 'certificate', 'product_id' => 'p', 'vendor' => ['status' => 'awaiting validation'], 'domains' => $domains]]]);
 $dns  = static fn (string $name): array => ['name' => $name, 'method' => 'dns', 'approved' => false, 'validation' => ['host' => '_abc', 'type' => 'CNAME', 'value' => 'xyz.ca-validation.tld']];
 $file = ['name' => 'example.tld', 'method' => 'http', 'approved' => false, 'validation' => ['file_name' => 'ABC123.txt', 'value' => 'hash']];
-$make = static function (string $dir, FakeUapi $uapi, FakeTransport $transport, ?callable $more = null) use ($token): array {
+$make = static function (string $dir, FakeUapi $uapi, FakeTransport $transport, ?callable $more = null, ?\SslPlugin\Config $config = null) use ($token): array {
     $store  = new AccountStore($dir, 'server-a');
     $record = Record::create();
     $record->token = $token;
@@ -48,7 +48,7 @@ $make = static function (string $dir, FakeUapi $uapi, FakeTransport $transport, 
     }
     $store->update(static fn (StoreData $d) => $d->put($record));
 
-    return [new Prover(new Client($transport, new Environment(Environment::SANDBOX)), $store, new AccountDomains($uapi), new ProofFile($dir), new ProofDns($uapi)), $store, $record->id];
+    return [new Prover(new Client($transport, new Environment(Environment::SANDBOX)), $store, new AccountDomains($uapi), new ProofFile($dir), new ProofDns($uapi), null, $config), $store, $record->id];
 };
 $changes = static fn (FakeTransport $t): array => array_values(array_filter($t->sent, static fn (array $c): bool => str_contains($c['url'], '/validation/change')));
 
@@ -146,6 +146,42 @@ return [
         Redeemer::apply($record, $order([['approved' => true] + $file], 'active'));
         same(null, $record->waits);
         same(null, $record->mailed);
+    },
+    'fallback: the hosting provider sets the waiting times; 0 means never' => static function () use ($home, $uapi, $make, $order, $dns, $changes): void {
+        $aged = static function (Record $r): void {
+            $r->names = ['*.example.tld', 'example.tld'];
+            $r->waits = ['*.example.tld' => ['method' => 'dns', 'since' => time() - 3 * 3600], 'example.tld' => ['method' => 'dns', 'since' => time() - 3 * 3600]];
+        };
+        $both = [$dns('*.example.tld'), $dns('example.tld')];
+
+        $dir       = $home();
+        $transport = new FakeTransport(new HttpResponse(200, '{}'));
+        [$prover]  = $make($dir, $uapi($dir), $transport, $aged, new \SslPlugin\Config(['dns_email_hours' => '2', 'wildcard_dns_email_minutes' => '0']));
+        $id        = (new AccountStore($dir, 'server-a'))->read()->all()[0]->id;
+        $rows      = $prover->prove($id, $order($both), false, true)['names'];
+        same('manual', $rows[0]['state'], 'wildcard: never');
+        same('email', $rows[1]['state'], 'two hours are over');
+
+        $dir       = $home();
+        $transport = new FakeTransport(new HttpResponse(200, '{}'));
+        [$prover]  = $make($dir, $uapi($dir), $transport, $aged, new \SslPlugin\Config(['dns_email_hours' => '0', 'wildcard_dns_email_minutes' => '240']));
+        $id        = (new AccountStore($dir, 'server-a'))->read()->all()[0]->id;
+        $prover->prove($id, $order($both), false, true);
+        same([], $changes($transport), 'neither: off, and four hours are not over');
+
+        $config = new \SslPlugin\Config();
+        same(8 * 3600, $config->dnsToEmailAfter());
+        same(65 * 60, $config->wildcardDnsToEmailAfter());
+        same(8 * 3600, (new \SslPlugin\Config(['dns_email_hours' => 'soon']))->dnsToEmailAfter(), 'nonsense = default');
+        same(8 * 3600, (new \SslPlugin\Config(['dns_email_hours' => '500']))->dnsToEmailAfter(), 'too long = default');
+
+        $form = \SslPlugin\Whm\Settings::fromForm(['dns_email_hours' => '012', 'wildcard_dns_email_minutes' => '0']);
+        same([], $form['errors']);
+        same('12', $form['values']['dns_email_hours']);
+        same('0', $form['values']['wildcard_dns_email_minutes']);
+        $bad = \SslPlugin\Whm\Settings::fromForm(['dns_email_hours' => '100', 'wildcard_dns_email_minutes' => '-5']);
+        same(['dns_email_hours', 'wildcard_dns_email_minutes'], array_keys($bad['errors']));
+        same('8', \SslPlugin\Whm\Settings::fromForm([])['values']['dns_email_hours'], 'a form without the fields keeps the default');
     },
     'fallback: the owner is told about the change to e-mail, and advised when a file waits over an hour' => static function () use ($token): void {
         $now    = time();

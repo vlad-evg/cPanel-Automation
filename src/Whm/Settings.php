@@ -12,7 +12,7 @@ use SslPlugin\Config;
  */
 final class Settings
 {
-    public const DEFAULTS = ['environment' => 'production', 'brand_name' => '', 'accent_colour' => '', 'support_url' => '', 'renewal_url' => '', 'alerts' => 'on', 'alert_copy' => '', 'logo' => ''];
+    public const DEFAULTS = ['environment' => 'production', 'brand_name' => '', 'accent_colour' => '', 'support_url' => '', 'renewal_url' => '', 'alerts' => 'on', 'alert_copy' => '', 'logo' => '', 'dns_email_hours' => '8', 'wildcard_dns_email_minutes' => '65'];
 
     /** @return array<string,string> what is saved now, with defaults for what is missing */
     public static function current(string $file = Config::FILE): array
@@ -63,6 +63,19 @@ final class Settings
         $values['alert_copy'] = $text('alert_copy');
         if ($values['alert_copy'] !== '' && \SslPlugin\Alert\SendmailMailer::address($values['alert_copy']) === '') {
             $errors['alert_copy'] = 'Please enter one e-mail address, or leave it empty.';
+        }
+
+        // a form without these fields (an older page left open) keeps the defaults
+        foreach (['dns_email_hours' => [72, 'hours, from 1 to 72'], 'wildcard_dns_email_minutes' => [4320, 'minutes, from 1 to 4320']] as $key => [$max, $what]) {
+            if (!isset($form[$key])) {
+                continue;
+            }
+            $values[$key] = $text($key);
+            if (!preg_match('/^[0-9]{1,4}$/', $values[$key]) || (int)$values[$key] > $max) {
+                $errors[$key] = 'A whole number of ' . $what . ', or 0 to never change to an approval e-mail.';
+            } else {
+                $values[$key] = (string)(int)$values[$key];
+            }
         }
 
         return ['values' => $values, 'errors' => $errors];
