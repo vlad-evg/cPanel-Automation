@@ -147,6 +147,11 @@ final class Installer
             $r->unseenSince = 0;
             $r->filesSeenAt = time();
             $r->foreign     = null;
+            if ($r->names === []) {
+                // a token added for an order that already had its certificate: the Gateway does not name the
+                // names of an issued order, the certificate does
+                $r->names = $bundle->names;
+            }
             $since          = ($r->installed['fingerprint'] ?? '') === $bundle->fingerprint ? (int)($r->installed['installed_at'] ?? 0) : 0;
             $r->installed   = [
                 'fingerprint'  => $bundle->fingerprint,

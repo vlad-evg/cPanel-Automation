@@ -190,6 +190,22 @@ return [
         same(0, count($uapi->argumentsOf('SSL::install_ssl')), 'nothing reinstalled');
         check($record->foreign === null && $record->lastError === '' && $record->installed['installed_at'] === $was, 'and the record is as it was');
     },
+    'takeover: a token added for an order that is already issued gets its names from the certificate' => static function () use ($home, $add, $read, $cpanel, $job, $files, $ours): void {
+        $dir = $home();
+        $id  = $add($dir, 's', static function (Record $r): void {
+            $r->names       = [];
+            $r->keyId       = '';
+            $r->ownKeyIds   = [];
+            $r->installed   = null;
+            $r->unseenSince = time();
+        });
+        // the Gateway names no domains for an order that is issued
+        $plain = new HttpResponse(200, (string)json_encode(['order' => ['id' => 7, 'status' => 'active'], 'items' => [['type' => 'certificate', 'product_id' => 'p', 'vendor' => ['status' => null], 'domains' => []]]]));
+        $job($dir, $cpanel($dir), new FakeTransport([$plain, $files($ours)]))->run();
+        $record = $read($dir, $id);
+        check($record->installed !== null, 'installed with the key that was found here');
+        same(['example.tld'], $record->names);
+    },
     'takeover: once the private key is uploaded to cPanel the certificate is installed with it' => static function () use ($home, $add, $read, $cpanel, $app, $form, $elsewhere, $issued, $files, $other, $job): void {
         $dir = $home();
         $id  = $add($dir);
