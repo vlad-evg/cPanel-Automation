@@ -11,12 +11,15 @@ use SslPlugin\View\View;
 use SslPlugin\Whm\Overview;
 use SslPlugin\Whm\Settings;
 use SslPlugin\Worker\Index;
+use SslPlugin\Worker\LogBook;
 
 /**
  * The WHM side, for the root user only: turns a request into the HTML of the content area.
  *
  *   ?page=           overview of every account's certificates (POST do=run starts the scheduler now)
  *   ?page=settings   test mode, branding (name, logo, colour) and links (POST saves)
+ *   ?page=logs       what the accounts' runs and pages did: Gateway calls, problems (&account=, &problems=1,
+ *                    &download=1 gives the same entries as a text file for support)
  */
 final class WhmApp
 {
@@ -31,6 +34,7 @@ final class WhmApp
         private readonly string $indexFile = Index::FILE,
         private readonly string $cronFile = '/etc/cron.d/sslplugin',
         private readonly string $autosslFile = '/var/cpanel/autossl.json',
+        private readonly string $logDir = LogBook::DIR,
     ) {
     }
 
@@ -41,7 +45,73 @@ final class WhmApp
      */
     public function handle(string $method, array $query, array $post, array $uploads = []): string
     {
-        return ($query['page'] ?? '') === 'settings' ? $this->settings($method, $post, $uploads) : $this->overview($method, $post);
+        return match ($query['page'] ?? '') {
+            'settings' => $this->settings($method, $post, $uploads),
+            'logs'     => $this->logs($query),
+            default    => $this->overview($method, $post),
+        };
+    }
+
+    /**
+     * The log as a text file instead of a page, or null when the request is not for one.
+     *
+     * @param array<string,mixed> $query
+     * @return array{name:string,type:string,body:string}|null
+     */
+    public function download(string $method, array $query): ?array
+    {
+        if (strtoupper($method) !== 'GET' || ($query['page'] ?? '') !== 'logs' || ($query['download'] ?? '') !== '1') {
+            return null;
+        }
+        $filter = $this->logFilter($query);
+        $lines  = [];
+        foreach (LogBook::read($this->logDir, $filter['account'], $filter['problems'], 5000) as $entry) {
+            $lines[] = implode(chr(9), [
+                gmdate('Y-m-d H:i:s', (int)$entry['t']) . ' UTC',
+                $entry['account'] === LogBook::SERVER ? 'server' : $entry['account'],
+                $entry['level'],
+                $entry['what'],
+                $entry['status'] > 0 ? (string)$entry['status'] : '',
+                $entry['kind'] === 'gateway' ? $entry['seconds'] . 's' : '',
+                $entry['trace'],
+                $entry['text'],
+            ]);
+        }
+        $name = 'ssl-log-' . ($filter['account'] !== '' ? str_replace('_', '', $filter['account']) . '-' : '') . gmdate('Ymd-His') . '.txt';
+
+        $head = 'Module ' . Version::current() . ', ' . count($lines) . ' entries, newest first';
+
+        return ['name' => $name, 'type' => 'text/plain; charset=utf-8', 'body' => implode(PHP_EOL, array_merge([$head], $lines)) . PHP_EOL];
+    }
+
+    /** @param array<string,mixed> $query */
+    private function logs(array $query): string
+    {
+        $filter = $this->logFilter($query);
+
+        return $this->view->render('whm/logs', [
+            'entries'  => LogBook::read($this->logDir, $filter['account'], $filter['problems'], 300),
+            'accounts' => $filter['accounts'],
+            'account'  => $filter['account'],
+            'problems' => $filter['problems'],
+            'version'  => Version::current(),
+        ]);
+    }
+
+    /**
+     * @param array<string,mixed> $query
+     * @return array{account:string,problems:bool,accounts:string[]}
+     */
+    private function logFilter(array $query): array
+    {
+        $accounts = LogBook::accounts($this->logDir);
+        $asked    = is_string($query['account'] ?? null) ? $query['account'] : '';
+
+        return [
+            'account'  => in_array($asked, $accounts, true) ? $asked : '',
+            'problems' => ($query['problems'] ?? '') === '1',
+            'accounts' => $accounts,
+        ];
     }
 
     /** @param array<string,mixed> $post */

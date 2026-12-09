@@ -55,7 +55,18 @@ if (is_array($file) && is_int($file['error'] ?? null)) {
 }
 
 try {
-    $content = (new WhmApp($guard, $view, $start))->handle((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'), $_GET, $_POST, $uploads);
+    $app  = new WhmApp($guard, $view, $start);
+    $file = $app->download((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'), $_GET);
+    if ($file !== null) {
+        header('Content-Type: ' . $file['type']);
+        header('Content-Disposition: attachment; filename="' . $file['name'] . '"');
+        header('Content-Length: ' . strlen($file['body']));
+        header('Cache-Control: no-store, private');
+        header('X-Content-Type-Options: nosniff');
+        echo $file['body'];
+        exit;
+    }
+    $content = $app->handle((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'), $_GET, $_POST, $uploads);
 } catch (Throwable $e) {
     error_log('sslplugin: ' . get_class($e) . ': ' . $e->getMessage() . ' in ' . $e->getFile() . ':' . $e->getLine());
     $content = $view->render('cpanel/problem', ['title' => 'Something went wrong', 'text' => 'The page could not be shown.', 'code' => 'WHM-PAGE']);

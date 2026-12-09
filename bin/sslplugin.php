@@ -50,6 +50,7 @@ use SslPlugin\Store\AccountStore;
 use SslPlugin\Store\ServerId;
 use SslPlugin\Store\StoreData;
 use SslPlugin\Store\StoreException;
+use SslPlugin\Support\ActivityLog;
 use SslPlugin\Support\Redactor;
 use SslPlugin\Version;
 use SslPlugin\Worker\AccountJob;
@@ -89,7 +90,7 @@ try {
             exit(0);
 
         case 'token:redeem':
-            $result = (new Redeemer(new Client(new CurlTransport(), $environment()), $environment(), $store()))->redeem((string)stream_get_contents(STDIN));
+            $result = (new Redeemer(new Client(new CurlTransport(), $environment(), (new ActivityLog($store()->directory()))->gateway(...)), $environment(), $store()))->redeem((string)stream_get_contents(STDIN));
             $print(['added' => $result['added'], 'certificate' => $result['record']->toArray()]);
             exit(0);
 
@@ -151,7 +152,8 @@ try {
             }
             // sandbox or production comes from the server's settings, as on the pages
             $mode   = getenv('SSLPLUGIN_ENV') === 'sandbox' ? new Environment(Environment::SANDBOX) : Config::load()->environment();
-            $client = new Client(new CurlTransport(), $mode);
+            $log    = new ActivityLog($store()->directory());
+            $client = new Client(new CurlTransport(), $mode, $log->gateway(...));
             $uapi   = new UapiCli();
             $files  = $store();
             $keys   = new KeyService($uapi, Config::load()->brandName() !== '' ? Config::load()->brandName() : 'SSL plugin');
@@ -167,7 +169,9 @@ try {
                 new \SslPlugin\Alert\Alerts($files, new \SslPlugin\Alert\SendmailMailer(Config::load()->brandName()), static fn (): string => $sites->contactEmail(), Config::load()),
                 $sites,
             );
-            echo json_encode($job->run(in_array('--sites', $argv, true)), JSON_UNESCAPED_SLASHES), "\n";
+            $report        = $job->run(in_array('--sites', $argv, true));
+            $report['log'] = $log->recent(100, time() - 7 * 86400); // the scheduler keeps a copy for the WHM log page
+            echo json_encode($report, JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE), "\n";
             exit(0);
 
         case 'reissue:run':
@@ -177,7 +181,7 @@ try {
             }
             $mode   = getenv('SSLPLUGIN_ENV') === 'sandbox' ? new Environment(Environment::SANDBOX) : Config::load()->environment();
             $files  = $store();
-            $record = (new Reissuer(new Client(new CurlTransport(), $mode), $files, new KeyService(new UapiCli(), Config::load()->brandName() !== '' ? Config::load()->brandName() : 'SSL plugin')))->reissue((string)($argv[2] ?? ''));
+            $record = (new Reissuer(new Client(new CurlTransport(), $mode, (new ActivityLog($files->directory()))->gateway(...)), $files, new KeyService(new UapiCli(), Config::load()->brandName() !== '' ? Config::load()->brandName() : 'SSL plugin')))->reissue((string)($argv[2] ?? ''));
             $print(['stage' => $record->stage, 'vendor_status' => $record->vendorStatus, 'key_id' => $record->keyId, 'installed_key_id' => (string)($record->installed['key_id'] ?? '')]);
             exit(0);
 

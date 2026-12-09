@@ -916,3 +916,60 @@
     margin: 0 0 8px;
     line-height: 1.5;
 }
+
+/* WHM logs page */
+.sp-log-filter {
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 16px;
+}
+
+.sp-log-filter .sp-label {
+    margin: 0;
+}
+
+.sp-log {
+    overflow-x: auto;
+}
+
+.sp-log table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+}
+
+.sp-log th {
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--sp-border-strong);
+    color: var(--sp-muted-text);
+    font-weight: 600;
+    text-align: left;
+    white-space: nowrap;
+}
+
+.sp-log td {
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--sp-border);
+    vertical-align: top;
+}
+
+.sp-log tr:last-child td {
+    border-bottom: 0;
+}
+
+.sp-log__time {
+    white-space: nowrap;
+    color: var(--sp-muted-text);
+}
+
+.sp-log__call,
+.sp-log__trace {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12px;
+    word-break: break-all;
+}
+
+.sp-log__text {
+    margin-top: 4px;
+    color: var(--sp-danger-ink);
+}

@@ -31,6 +31,7 @@ $ago = static function (int $time): string {
         <p class="sp-lead">Certificates the accounts on this server manage with the module.</p>
     </div>
     <div class="sp-row">
+        <a class="sp-btn" href="<?= $e($self . '?page=logs') ?>">Logs</a>
         <a class="sp-btn" href="<?= $e($self . '?page=settings') ?>">Settings</a>
         <form method="post" action="<?= $e($self) ?>">
             <input type="hidden" name="<?= $e($guard::FIELD) ?>" value="<?= $e($guard->token('run')) ?>">

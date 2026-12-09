@@ -21,6 +21,7 @@ declare(strict_types=1);
 
 use SslPlugin\Worker\HookEvent;
 use SslPlugin\Worker\Index;
+use SslPlugin\Worker\LogBook;
 
 if (PHP_SAPI !== 'cli' || !function_exists('posix_geteuid') || posix_geteuid() !== 0) {
     fwrite(STDERR, "Run as root from the command line.\n");
@@ -84,6 +85,7 @@ $seen     = [];
 // an account cPanel reported as removed or renamed leaves the overview, unless it exists after all
 if ($gone !== '' && !file_exists('/var/cpanel/users/' . $gone)) {
     unset($accounts[$gone]);
+    LogBook::forget($gone);
 }
 
 foreach ($jobs ? (glob('/var/cpanel/users/*') ?: []) : [] as $file) {
@@ -111,12 +113,14 @@ foreach ($jobs ? (glob('/var/cpanel/users/*') ?: []) : [] as $file) {
         continue;
     }
     stream_set_blocking($pipes[1], false);
+    $why      = '';
     $out      = '';
     $deadline = microtime(true) + SP_TIMEOUT;
     while (true) {
         $out .= (string)stream_get_contents($pipes[1]);
         if (strlen($out) > 262144) {
             $out = '';
+            $why = 'it printed too much and was stopped';
             proc_terminate($process, 9);
             break;
         }
@@ -127,6 +131,7 @@ foreach ($jobs ? (glob('/var/cpanel/users/*') ?: []) : [] as $file) {
         if (microtime(true) >= $deadline) {
             proc_terminate($process, 9);
             $out = '';
+            $why = 'it did not finish within ' . (SP_TIMEOUT / 60) . ' minutes and was stopped';
             break;
         }
         usleep(50000);
@@ -136,8 +141,11 @@ foreach ($jobs ? (glob('/var/cpanel/users/*') ?: []) : [] as $file) {
 
     $report = json_decode($out, true);
     if (!is_array($report)) {
-        continue; // no usable report: keep what was known
+        // no usable report: keep what was known, and say so in the log
+        LogBook::server('error', 'The run for account ' . $user . ' gave no result: ' . ($why !== '' ? $why : 'it ended without a report (see the PHP error log)') . '.');
+        continue;
     }
+    LogBook::merge($user, LogBook::clean($report['log'] ?? []));
     $rows = Index::clean($report);
     if ($rows === []) {
         unset($accounts[$user]);
@@ -149,6 +157,7 @@ foreach ($jobs ? (glob('/var/cpanel/users/*') ?: []) : [] as $file) {
 // accounts that no longer exist leave the overview (not when only one account was run)
 if ($only === '' && $jobs) {
     $accounts = array_intersect_key($accounts, $seen);
+    LogBook::prune($seen);
 }
 ksort($accounts);
 Index::write($accounts);

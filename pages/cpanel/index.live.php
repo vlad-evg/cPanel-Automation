@@ -18,6 +18,7 @@ use SslPlugin\Gateway\Client;
 use SslPlugin\Gateway\CurlTransport;
 use SslPlugin\Store\AccountStore;
 use SslPlugin\Store\ServerId;
+use SslPlugin\Support\ActivityLog;
 use SslPlugin\Version;
 use SslPlugin\View\View;
 use SslPlugin\Web\CpanelApp;
@@ -28,12 +29,15 @@ $config = Config::load();
 $guard  = FormGuard::fromEnvironment();
 $view   = new View('/usr/local/cpanel/3rdparty/sslplugin/templates', ['self' => CpanelApp::SELF, 'guard' => $guard]);
 $frame  = new PageFrame($cpanel, 'SSL Certificates', 'sslplugin');
+$log    = null;
 
 try {
     $account = posix_getpwuid(posix_geteuid());
+    $store   = new AccountStore((string)($account['dir'] ?? ''), ServerId::current());
+    $log     = new ActivityLog($store->directory());
     $app     = new CpanelApp(
-        new AccountStore((string)($account['dir'] ?? ''), ServerId::current()),
-        new Client(new CurlTransport(), $config->environment()),
+        $store,
+        new Client(new CurlTransport(), $config->environment(), $log->gateway(...)),
         $config,
         $guard,
         $view,
@@ -57,6 +61,7 @@ try {
 } catch (Throwable $e) {
     // never a blank page or a PHP error for the customer; the detail goes to cPanel's error log
     error_log('sslplugin: ' . get_class($e) . ': ' . $e->getMessage() . ' in ' . $e->getFile() . ':' . $e->getLine());
+    $log?->note('error', 'A page could not be shown (' . get_class($e) . ' in ' . basename($e->getFile()) . ':' . $e->getLine() . ')');
     $content = $view->render('cpanel/problem', ['title' => 'Something went wrong', 'text' => 'The page could not be shown.', 'code' => 'PAGE']);
 }
 
