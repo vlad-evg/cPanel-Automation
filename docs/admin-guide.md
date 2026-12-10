@@ -26,8 +26,8 @@ There is no release package yet. From an unpacked copy of the plugin, as root:
 
     bash packaging/install.sh
 
-Running the install script of a newer version over an older one is the update. Settings and the accounts'
-certificates are kept. The script puts the program in `/usr/local/cpanel/3rdparty/sslplugin/`, the pages in the
+Running the install script of a newer version over an older one also updates it (see *Updates* below for the
+update from inside WHM). Settings and the accounts' certificates are kept. The script puts the program in `/usr/local/cpanel/3rdparty/sslplugin/`, the pages in the
 Jupiter and Meridian themes, the WHM page, the cron entry `/etc/cron.d/sslplugin` and cPanel hooks, and prints
 the installed version.
 
@@ -48,6 +48,33 @@ end. Each account's list (`~/.sslplugin/`) is left in its home folder.
 - **cPanel**: *SSL Certificates* in the *Security* section of every account that has the feature.
 - **WHM**: *Plugins > SSL Certificates Module*, with *Overview*, *Logs* and *Settings*. Only root (and resellers
   with all privileges) can open it.
+
+## Updates
+
+The plugin looks for a new version once a day (a cron line in `/etc/cron.d/sslplugin`). A new version is shown on
+the WHM overview and on the *Updates* page with its notes. *Install* starts the update in the background; it takes
+about a minute and the customer pages keep working meanwhile. With *Install new versions automatically* (Settings)
+the daily check installs it by itself.
+
+Before anything changes, the plugin checks:
+
+- the publisher's signature on the release description (the plugin carries the public keys);
+- that the release is for this product and newer than the installed version (never the same or an older one);
+- the size and checksum of the downloaded package, and every file in it against the signed list (a file too
+  many, missing or changed stops the update).
+
+The installed version is then kept as a copy, the new version is installed with its own installer and checked
+(it must start and report its version). If it does not, the kept copy is installed again by itself. *Go back to
+version X* on the Updates page does the same by hand, one step back only. Settings and the accounts' certificates
+are not touched by an update or by going back.
+
+The signature check needs PHP 8.4 (cPanel 138 ships it as its own PHP); with an older PHP the Updates page
+says so and nothing is installed. The check reaches `https://ggssl.com/cdn/releases/cpanel-unified/` and sends
+nothing but a normal web request.
+
+From the command line, as root:
+
+    /usr/local/cpanel/3rdparty/bin/php /usr/local/cpanel/3rdparty/sslplugin/bin/update.php status|check|install|rollback
 
 ## Who may use it
 
@@ -87,6 +114,7 @@ the scheduler keeps a copy for this page. Tokens are shortened and nothing secre
 | E-mail alerts / Send a copy to | Alerts to the customer on or off, and an address that gets a copy. |
 | Change a DNS record to an approval e-mail after (hours) | Default 8. 0 = never. |
 | The same for a wildcard name, after (minutes) | Default 65. 0 = never. |
+| Install new versions automatically | Off by default: a new version is only shown, you install it on the Updates page. |
 | Test mode | Tokens are checked against the test environment; certificates are not trusted by browsers. Switch it off before customers use the plugin. |
 
 ## How a domain is proven
@@ -142,6 +170,8 @@ domain is removed; the scheduler catches anything else within ten minutes.
 ## Where the data is
 
 - Program: `/usr/local/cpanel/3rdparty/sslplugin/`.
+- Updates: `/usr/local/cpanel/3rdparty/sslplugin-update/` (root only: the kept previous version) and
+  `/var/cpanel/sslplugin/update.json` (what the last check and update found).
 - Server settings: `/var/cpanel/sslplugin/` (readable by every account, never holds secrets).
 - Each account's list and log: `~/.sslplugin/` in the account's home folder (only the account can read it).
 - Private keys and certificates: the account's cPanel SSL storage.
@@ -157,7 +187,8 @@ Commands: `version`, `store:list` (the account's certificates), `job:run` (run t
 
 ## Known limits
 
-- No release package and no update from inside WHM yet; update with the install script.
+- No signed release is published yet: the Updates page says the update server cannot be reached until the
+  first one is.
 - Under the Meridian theme the page opens on its own, in Meridian's fonts with a *Back to cPanel* link: cPanel 138
   gives no Meridian frame to any third-party page (its extensions can only add cards). When a later cPanel offers
   one, the plugin uses it without an update.

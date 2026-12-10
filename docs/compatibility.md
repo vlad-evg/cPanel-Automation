@@ -53,10 +53,11 @@ certificates; no production server has run it yet.
 | Account transferred from another server | Not tried |
 | Downloads (certificate, intermediates, key, PFX), also of an issued certificate not installed here | Tried |
 | HTTPS redirect per website | Tried |
+| Update from inside WHM: install, refusals, automatic undo, going back | Tried with a test release and test key |
 
 ## Not there yet
 
-- Release package and update from inside WHM with a signed package.
+- A published signed release (the update itself is built; the first release waits for its signature).
 - The Meridian frame around the page, once cPanel offers one to plugins (used automatically then).
 - Migration from AutoInstall SSL 3.x.
 - A reseller's overview of their accounts.
