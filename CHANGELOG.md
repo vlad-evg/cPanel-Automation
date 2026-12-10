@@ -2,6 +2,10 @@
 
 Short public list. All versions so far are development versions; there is no release package yet.
 
+## 0.27.0 – 2026-12-10
+- cPanel: "E-mail alerts" page. The customer can send alerts to another address or switch them off for the
+  account; the hosting provider's copy address still gets them.
+
 ## 0.26.0 – 2026-12-10
 - Downloads also for an issued certificate that no website here uses (not installed yet, not in use, managed
   elsewhere): the files come from the certificate service, the key from cPanel when it is there.

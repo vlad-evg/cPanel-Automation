@@ -75,14 +75,14 @@ final class Alerts
         if ($due === []) {
             return 0;
         }
-        $to = SendmailMailer::address(($this->recipient)());
-        if ($to === '') {
-            return 0; // no contact address in cPanel: the pages still show everything
-        }
         $copy = $this->config->alertCopy();
+        [$to, $cc] = self::recipients($data, ($this->recipient)(), $copy);
+        if ($to === '') {
+            return 0; // nobody to tell: the pages still show everything
+        }
         $sent = [];
         foreach (array_slice($due, 0, self::MAX_PER_RUN) as [$id, $key, $message]) {
-            if ($this->mailer->send($to, $this->subject($message['subject']), $this->body($message), $copy !== '' ? [$copy] : [])) {
+            if ($this->mailer->send($to, $this->subject($message['subject']), $this->body($message), $cc)) {
                 $sent[] = [$id, $key];
             }
         }
@@ -101,6 +101,22 @@ final class Alerts
         }
 
         return count($sent);
+    }
+
+    /**
+     * Who gets the alerts of this account: the owner's own address if they set one, otherwise the cPanel contact
+     * address. An owner who switched alerts off gets none; the hosting provider's copy address still gets them.
+     *
+     * @return array{0:string,1:string[]} to ('' = nobody), copies
+     */
+    public static function recipients(StoreData $data, string $contact, string $copy): array
+    {
+        $own = $data->mailsOff ? '' : SendmailMailer::address($data->mailTo !== '' ? $data->mailTo : $contact);
+        if ($own === '') {
+            return [$copy, []];
+        }
+
+        return [$own, $copy !== '' && strcasecmp($copy, $own) !== 0 ? [$copy] : []];
     }
 
     /**

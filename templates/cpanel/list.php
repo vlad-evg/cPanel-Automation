@@ -17,6 +17,7 @@ $addUrl = $self . '?page=add';
     </div>
     <div class="sp-row">
         <a class="sp-btn" href="<?= $e($self . '?page=activity') ?>">Activity</a>
+        <a class="sp-btn" href="<?= $e($self . '?page=alerts') ?>">E-mail alerts</a>
 <?php if ($rows !== []): ?>
         <a class="sp-btn sp-btn--primary" href="<?= $e($addUrl) ?>">+ Add certificate</a>
 <?php endif; ?>

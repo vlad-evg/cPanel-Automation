@@ -79,6 +79,9 @@ You are told by e-mail when validation is stuck, something failed, a DNS proof w
 or the order behind a certificate ends soon. They go to the contact address of your cPanel account
 (*Contact Information*).
 
+Under **E-mail alerts** on the certificates page you can send them to another address, or switch them off for
+your account. What needs you is still shown at the top of the certificates page.
+
 ## Good to know
 
 - The certificate is replaced by itself before it ends, as long as the order behind it runs.

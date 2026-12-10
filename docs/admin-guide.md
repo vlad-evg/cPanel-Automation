@@ -113,6 +113,10 @@ sent from the account's own address on this server, with the name from the setti
 under *Needs your attention* at the top of the account's certificate list. cPanel's notification bell does not
 accept messages from plugins, so there is nothing there.
 
+Each customer can send their alerts to another address or switch them off for their account (*E-mail alerts* on
+the certificate list). The copy address from the settings still gets every alert, also for an account whose
+owner switched them off. With alerts off in WHM the customer's choice has no effect.
+
 ## Working beside cPanel's own SSL tools
 
 - **AutoSSL**: certificates of this plugin are replaced well before they end, so AutoSSL leaves them alone. If

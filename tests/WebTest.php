@@ -156,4 +156,30 @@ return [
         check(!str_contains($html, '<b>x</b>'), 'escaped');
         check(str_contains($html, 'Needs attention') && str_contains($html, '+1 more name'), 'problem badge and name count');
     },
+    'page: e-mail alerts are switched off or sent elsewhere by the owner' => static function () use ($home, $app, $post, $new): void {
+        $dir  = $home();
+        $uapi = new FakeUapi(['Variables::get_user_information' => ['contact_email' => 'owner@example.tld']]);
+        $page = $app($dir, $new, $uapi)->handle('GET', ['page' => 'alerts'], []);
+        check(str_contains($page, 'E-mail alerts') && str_contains($page, 'owner@example.tld') && str_contains($page, ' checked'), 'on by default, contact address named');
+        check(str_contains($app($dir, $new, $uapi)->handle('GET', [], []), '?page=alerts'), 'linked from the list');
+
+        $bad = $app($dir, $new, $uapi)->handle('POST', ['page' => 'alerts'], $post('alerts', ['on' => '1', 'to' => 'no address']));
+        check(str_contains($bad, 'does not look like an e-mail address'), 'bad address refused');
+        same('', (new AccountStore($dir, 'server-a'))->read()->mailTo);
+
+        $ok = $app($dir, $new, $uapi)->handle('POST', ['page' => 'alerts'], $post('alerts', ['on' => '1', 'to' => ' me@other.tld ']));
+        check(str_contains($ok, 'Alert e-mails go to me@other.tld'), 'saved');
+        same('me@other.tld', (new AccountStore($dir, 'server-a'))->read()->mailTo);
+
+        $off = $app($dir, $new, $uapi)->handle('POST', ['page' => 'alerts'], $post('alerts', ['to' => '']));
+        check(str_contains($off, 'You get no alert e-mails'), 'off');
+        same(true, (new AccountStore($dir, 'server-a'))->read()->mailsOff);
+
+        $forged = $app($dir, $new, $uapi)->handle('POST', ['page' => 'alerts'], ['on' => '1']);
+        check(str_contains($forged, 'Nothing was changed'), 'no form token');
+        same(true, (new AccountStore($dir, 'server-a'))->read()->mailsOff);
+
+        $none = new FakeUapi(['Variables::get_user_information' => ['contact_email' => '']]);
+        check(str_contains($app($dir, $new, $none)->handle('POST', ['page' => 'alerts'], $post('alerts', ['on' => '1'])), 'no contact address'), 'on needs some address');
+    },
 ];

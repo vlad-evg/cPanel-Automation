@@ -223,6 +223,39 @@ return [
         $mailer->works = true;
         same(1, $alerts($dir, $mailer)->run($now), 'told on the next run');
     },
+    'alerts: the owner can switch them off or send them elsewhere; the provider copy still goes out' => static function () use ($home, $add, $alerts, $day, $now): void {
+        $soon = static function (Record $r) use ($now, $day): void {
+            $r->orderEndsAt = $now + 25 * $day;
+        };
+        $own = static function (string $dir, bool $off, string $to): void {
+            (new AccountStore($dir, 's'))->update(static function (StoreData $d) use ($off, $to): void {
+                $d->mailsOff = $off;
+                $d->mailTo   = $to;
+            });
+        };
+
+        $dir = $home();
+        $add($dir, $soon);
+        $own($dir, false, 'me@other.tld');
+        $mailer = new FakeMailer();
+        same(1, $alerts($dir, $mailer, ['alert_copy' => 'ssl@host.tld'])->run($now));
+        same('me@other.tld', $mailer->sent[0]['to'], 'own address');
+        same(['ssl@host.tld'], $mailer->sent[0]['copies']);
+        same(['off' => false, 'to' => 'me@other.tld'], (new AccountStore($dir, 's'))->read()->toArray()['alert_mail'], 'kept in the store');
+
+        $dir = $home();
+        $add($dir, $soon);
+        $own($dir, true, '');
+        $mailer = new FakeMailer();
+        same(0, $alerts($dir, $mailer)->run($now), 'off and no provider copy: nothing');
+        same(1, $alerts($dir, $mailer, ['alert_copy' => 'ssl@host.tld'])->run($now), 'off: the provider copy still goes');
+        same('ssl@host.tld', $mailer->sent[0]['to']);
+        same([], $mailer->sent[0]['copies']);
+
+        same(['a@x.tld', []], Alerts::recipients(new StoreData(), 'a@x.tld', 'A@X.tld'), 'no copy to the same address');
+        same(['c@x.tld', []], Alerts::recipients(new StoreData(), 'not an address', 'c@x.tld'), 'no usable owner address');
+        same([], array_diff_key((new StoreData())->toArray(), ['schema' => 1, 'server_id' => 1, 'certificates' => 1, 'released_key_ids' => 1, 'released_csr_ids' => 1]), 'default adds nothing to the store');
+    },
     'alerts: never more than five mails from one run' => static function () use ($home, $add, $alerts, $now): void {
         $dir    = $home();
         $mailer = new FakeMailer();

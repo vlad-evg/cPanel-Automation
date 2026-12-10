@@ -26,6 +26,10 @@ final class StoreData
     /** @var array<string,mixed> top-level fields of a newer schema-compatible version, kept as they are */
     private array $extra = [];
 
+    /** the owner's choice for alert e-mails: off for this account, and an address other than the cPanel contact one */
+    public bool $mailsOff = false;
+    public string $mailTo = '';
+
     public function __construct(
         /** the server this store was last written on (see ServerId) */
         public string $serverId = '',
@@ -52,7 +56,10 @@ final class StoreData
         }
         $store->releasedKeyIds = array_values(array_map('strval', (array)($data['released_key_ids'] ?? [])));
         $store->releasedCsrIds = array_values(array_map('strval', (array)($data['released_csr_ids'] ?? [])));
-        unset($data['schema'], $data['server_id'], $data['certificates'], $data['released_key_ids'], $data['released_csr_ids']);
+        $mail = is_array($data['alert_mail'] ?? null) ? $data['alert_mail'] : [];
+        $store->mailsOff = ($mail['off'] ?? false) === true;
+        $store->mailTo   = is_string($mail['to'] ?? null) ? $mail['to'] : '';
+        unset($data['schema'], $data['server_id'], $data['certificates'], $data['released_key_ids'], $data['released_csr_ids'], $data['alert_mail']);
         $store->extra = $data;
 
         return $store;
@@ -67,7 +74,7 @@ final class StoreData
             'certificates' => array_values(array_map(static fn (Record $r): array => $r->toArray(), $this->records)),
             'released_key_ids' => $this->releasedKeyIds,
             'released_csr_ids' => $this->releasedCsrIds,
-        ];
+        ] + ($this->mailsOff || $this->mailTo !== '' ? ['alert_mail' => ['off' => $this->mailsOff, 'to' => $this->mailTo]] : []);
     }
 
     /** @return Record[] */

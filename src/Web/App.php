@@ -150,6 +150,7 @@ final class App
                 'view'  => $this->show($method, is_string($query['id'] ?? null) ? $query['id'] : '', $post),
                 'proof' => $this->proof($method, is_string($query['id'] ?? null) ? $query['id'] : '', is_string($query['name'] ?? null) ? strtolower($query['name']) : '', $post),
                 'activity' => $this->activity($query),
+                'alerts' => $this->alertMails($method, $post),
                 'download' => $this->show('GET', is_string($query['id'] ?? null) ? $query['id'] : '', [], $this->downloadProblem),
                 default => $this->list(),
             };
@@ -204,6 +205,50 @@ final class App
         }
 
         return array_slice($out, 0, 5);
+    }
+
+    /**
+     * The owner's choice for alert e-mails: on or off for this account, and where they go.
+     *
+     * @param array<string,mixed> $post
+     */
+    private function alertMails(string $method, array $post): string
+    {
+        $contact = \SslPlugin\Alert\SendmailMailer::address($this->panel->domains()->contactEmail());
+        $data    = $this->store->read();
+        $values  = ['on' => !$data->mailsOff, 'to' => $data->mailTo];
+        $error   = '';
+        $flash   = null;
+        if (strtoupper($method) === 'POST' && $this->config->alertsOn()) {
+            if (!$this->guard->accepts('alerts', $method, $post)) {
+                $flash = ['title' => 'Nothing was changed', 'text' => 'The page was open for too long. Please try again.', 'tone' => 'warning'];
+            } else {
+                $values = ['on' => ($post['on'] ?? '') === '1', 'to' => trim(is_string($post['to'] ?? null) ? $post['to'] : '')];
+                $to     = $values['to'] === '' ? '' : \SslPlugin\Alert\SendmailMailer::address($values['to']);
+                if ($values['to'] !== '' && $to === '') {
+                    $error = 'This does not look like an e-mail address.';
+                } elseif ($values['on'] && $to === '' && $contact === '') {
+                    $error = 'Your account has no contact address in ' . PanelName::get() . '. Please enter the address the e-mails should go to.';
+                } else {
+                    $this->store->update(static function (StoreData $data) use ($values, $to): void {
+                        $data->mailsOff = !$values['on'];
+                        $data->mailTo   = $to;
+                    });
+                    $values['to'] = $to;
+                    $flash = $values['on']
+                        ? ['title' => 'Saved', 'text' => 'Alert e-mails go to ' . ($to !== '' ? $to : $contact) . '.', 'tone' => 'success']
+                        : ['title' => 'Saved', 'text' => 'You get no alert e-mails for this account. Anything that needs you is still shown at the top of the certificates page.', 'tone' => 'success'];
+                }
+            }
+        }
+
+        return $this->view->render('cpanel/alerts', [
+            'hostOff' => !$this->config->alertsOn(),
+            'contact' => $contact,
+            'values'  => $values,
+            'error'   => $error,
+            'flash'   => $flash,
+        ]);
     }
 
     /** @param array<string,mixed> $query */
