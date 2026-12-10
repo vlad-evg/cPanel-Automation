@@ -37,6 +37,17 @@ $start = static function (): bool {
     return true;
 };
 
+// the self-update runs as its own root process, detached: it replaces these pages while it works
+$update = static function (string $do): bool {
+    $program = SP_CORE . '/bin/update.php';
+    if (!is_file($program) || !in_array($do, ['check', 'install', 'rollback'], true)) {
+        return false;
+    }
+    exec('nohup /usr/local/cpanel/3rdparty/bin/php ' . escapeshellarg($program) . ' ' . escapeshellarg($do) . ' >/dev/null 2>&1 &');
+
+    return true;
+};
+
 // an uploaded logo is read here, where PHP knows it really is an upload; the app only ever sees its content
 $uploads = [];
 $file    = $_FILES['logo'] ?? null;
@@ -55,7 +66,7 @@ if (is_array($file) && is_int($file['error'] ?? null)) {
 }
 
 try {
-    $app  = new WhmApp($guard, $view, $start);
+    $app  = new WhmApp($guard, $view, $start, startUpdate: $update);
     $file = $app->download((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'), $_GET);
     if ($file !== null) {
         header('Content-Type: ' . $file['type']);

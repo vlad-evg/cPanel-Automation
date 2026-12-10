@@ -6,6 +6,7 @@ namespace SslPlugin\Web;
 
 use SslPlugin\Branding\Logo;
 use SslPlugin\Config;
+use SslPlugin\Update\Updater;
 use SslPlugin\Version;
 use SslPlugin\View\View;
 use SslPlugin\Whm\Diagnostics;
@@ -39,6 +40,10 @@ final class WhmApp
         private readonly string $logDir = LogBook::DIR,
         private readonly string $cpanelVersionFile = '/usr/local/cpanel/version',
         private readonly string $osFile = '/etc/os-release',
+        /** starts bin/update.php check|install|rollback in the background, true when it was started @var (\Closure(string):bool)|null */
+        private readonly ?\Closure $startUpdate = null,
+        private readonly string $updateState = Updater::STATE,
+        private readonly string $updateWork = Updater::WORK,
     ) {
     }
 
@@ -52,6 +57,7 @@ final class WhmApp
         return match ($query['page'] ?? '') {
             'settings' => $this->settings($method, $post, $uploads),
             'logs'     => $this->logs($query),
+            'update'   => $this->update($method, $post),
             default    => $this->overview($method, $post),
         };
     }
@@ -161,6 +167,44 @@ final class WhmApp
             'sandbox'   => Settings::current($this->settingsFile)['environment'] === 'sandbox',
             'autosslReplaces' => self::autosslReplaces($this->autosslFile),
             'version'   => Version::current(),
+            'newVersion' => ($state = $this->updates()->state())['available'] ? (string)$state['latest'] : '',
+        ]);
+    }
+
+    /** What the self-update knows; this object only reads, it never installs (that runs as bin/update.php) */
+    private function updates(): Updater
+    {
+        $none = static fn (): mixed => null;
+
+        return new Updater($none, static fn (): bool => false, static fn (): array => [1, ''], [], Updater::SOURCE, Updater::CORE, $this->updateWork, $this->updateState);
+    }
+
+    /** @param array<string,mixed> $post */
+    private function update(string $method, array $post): string
+    {
+        $flash = null;
+        if (strtoupper($method) === 'POST') {
+            $do = is_string($post['do'] ?? null) ? $post['do'] : '';
+            if (!in_array($do, ['check', 'install', 'rollback'], true) || !$this->guard->accepts('update:' . $do, $method, $post)) {
+                $flash = ['tone' => 'warning', 'title' => 'Nothing was changed', 'text' => 'The page was open for too long. Please try again.'];
+            } elseif ($this->updates()->state()['running']) {
+                $flash = ['tone' => 'warning', 'title' => 'An update is already running', 'text' => 'Reload this page in a minute.'];
+            } elseif ($this->startUpdate === null || !($this->startUpdate)($do)) {
+                $flash = ['tone' => 'danger', 'title' => 'It could not be started', 'text' => 'The update program of the module is missing. Install the plugin again by hand.'];
+            } else {
+                $flash = match ($do) {
+                    'check'   => ['tone' => 'success', 'title' => 'Looking for a new version', 'text' => 'Reload this page in a few seconds.'],
+                    'install' => ['tone' => 'success', 'title' => 'The update was started', 'text' => 'It takes about a minute. Reload this page to see the result. The certificate pages keep working meanwhile.'],
+                    default   => ['tone' => 'success', 'title' => 'Going back to the previous version', 'text' => 'It takes about a minute. Reload this page to see the result.'],
+                };
+            }
+        }
+
+        return $this->view->render('whm/update', [
+            'flash'     => $flash,
+            'state'     => $this->updates()->state(),
+            'automatic' => Settings::current($this->settingsFile)['updates'] === 'auto',
+            'signing'   => \SslPlugin\Update\Signature::available(),
         ]);
     }
 

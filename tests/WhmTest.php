@@ -118,4 +118,34 @@ return [
         file_put_contents($d . '/config.json', '{"environment":"sandbox","brand_name":["x"],"extra":"y"}');
         same(['environment' => 'sandbox'] + Settings::DEFAULTS, Settings::current($d . '/config.json'), 'odd file content is ignored field by field');
     },
+    'update page: a newer release is shown on the overview and installed in the background with a valid form' => static function () use ($dir, $guard, $view, $post): void {
+        $d = $dir();
+        file_put_contents($d . '/update.json', json_encode(['checked_at' => time() - 60, 'latest' => '99.0.0', 'notes' => "## 99.0.0 – later\n- <b>New</b> things", 'check_error' => '',
+            'last' => ['ok' => false, 'message' => 'The update server could not be reached.', 'from' => '1.0.0', 'to' => '', 'at' => time() - 3600, 'changed' => false]]));
+        $started = new ArrayObject();
+        $app     = new WhmApp($guard, $view, static fn (): bool => true, $d . '/config.json', $d . '/index.json', $d . '/cron',
+            startUpdate: static function (string $do) use ($started): bool {
+                $started[] = $do;
+
+                return true;
+            }, updateState: $d . '/update.json', updateWork: $d . '/work');
+
+        $overview = $app->handle('GET', [], []);
+        check(str_contains($overview, 'Version 99.0.0 is available') && str_contains($overview, '?page=update'), 'banner on the overview');
+        $page = $app->handle('GET', ['page' => 'update'], []);
+        check(str_contains($page, 'Install version 99.0.0') && str_contains($page, '&lt;b&gt;New&lt;/b&gt;') && str_contains($page, 'could not be reached'), 'notes escaped, last result shown');
+        check(!str_contains($page, 'Go back to version'), 'nothing kept, no way back offered');
+
+        $done = $app->handle('POST', ['page' => 'update'], $post('update:install', ['do' => 'install']));
+        check(str_contains($done, 'The update was started'), 'started');
+        same(['install'], $started->getArrayCopy());
+        $refused = $app->handle('POST', ['page' => 'update'], $post('update:check', ['do' => 'install']));
+        check(str_contains($refused, 'Nothing was changed'), 'a form token of another action');
+        $refused = $app->handle('POST', ['page' => 'update'], $post('update:shell', ['do' => 'shell']));
+        check(str_contains($refused, 'Nothing was changed'), 'an unknown action');
+        same(['install'], $started->getArrayCopy());
+
+        $settings = $app->handle('GET', ['page' => 'settings'], []);
+        check(str_contains($settings, 'name="updates" value="auto"') && !str_contains($settings, 'name="updates" value="auto" checked'), 'automatic install is off by default');
+    },
 ];

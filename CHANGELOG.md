@@ -2,6 +2,12 @@
 
 Short public list. All versions so far are development versions; there is no release package yet.
 
+## 0.28.0 – 2026-12-10
+- Signed self-update. The module looks for a new version once a day; WHM shows it with its notes and installs it
+  on request (or by itself, if set in WHM > Settings). Every version is checked against the publisher's
+  signature and every file against the signed list before anything changes; the installed version is kept and
+  put back when the new one does not start. One step back is possible from the new Updates page.
+
 ## 0.27.0 – 2026-12-10
 - cPanel: "E-mail alerts" page. The customer can send alerts to another address or switch them off for the
   account; the hosting provider's copy address still gets them.

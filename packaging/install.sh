@@ -13,12 +13,16 @@ WHMDIR=/usr/local/cpanel/whostmgr/docroot/cgi/$ID
 
 echo "Core -> $CORE"
 rm -rf "$CORE.new" && mkdir -p "$CORE.new"
-cp -r "$SRC/src" "$SRC/bin" "$SRC/templates" "$SRC/VERSION" "$CORE.new/"
+# the core keeps a complete copy of what it was installed from (pages and installer too): the self-update keeps
+# it as the version to go back to, and installs it again with its own installer
+cp -r "$SRC/src" "$SRC/bin" "$SRC/templates" "$SRC/pages" "$SRC/packaging" "$SRC/VERSION" "$CORE.new/"
 # the one stylesheet, also used by the WHM page (which cannot link to a theme folder)
 mkdir "$CORE.new/assets" && cp "$SRC/pages/cpanel/assets/sslplugin.css" "$CORE.new/assets/"
 chown -R root:root "$CORE.new" && chmod -R u=rwX,go=rX "$CORE.new"
 rm -rf "$CORE.old"; [ -d "$CORE" ] && mv "$CORE" "$CORE.old"
 mv "$CORE.new" "$CORE" && rm -rf "$CORE.old"
+# from here on everything comes from the installed core: the folder this ran from may have been the old core
+SRC="$CORE"
 
 # the feature a host switches on or off per package (WHM > Feature Manager)
 echo "$ID:SSL Certificates" > /usr/local/cpanel/whostmgr/addonfeatures/$ID
@@ -46,6 +50,8 @@ echo "Scheduler -> /etc/cron.d/$ID"
 {
     echo "# $ID: certificate jobs of the cPanel accounts"
     echo "*/10 * * * * root /usr/local/cpanel/3rdparty/bin/php $CORE/bin/scheduler.php >/dev/null 2>&1"
+    # once a day: is there a newer signed release (installed only if WHM > Settings says so); a random wait inside
+    echo "$((RANDOM % 60)) $((RANDOM % 6 + 1)) * * * root /usr/local/cpanel/3rdparty/bin/php $CORE/bin/update.php check --auto >/dev/null 2>&1"
 } > /etc/cron.d/$ID
 chmod 644 /etc/cron.d/$ID
 

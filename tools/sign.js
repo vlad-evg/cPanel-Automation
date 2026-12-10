@@ -53,6 +53,9 @@ const readPrivate = async (file) => {
   }
 };
 
+module.exports = { readPrivate, rawPublic };
+if (require.main !== module) return;
+
 const [command, a, b, c] = process.argv.slice(2);
 (async () => {
 switch (command) {

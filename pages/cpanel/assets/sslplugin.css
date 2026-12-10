@@ -979,3 +979,15 @@
     color: var(--sp-muted-text);
     font-size: 12px;
 }
+
+/* release notes on the WHM update page */
+.sp .sp-pre {
+    margin: 0;
+    padding: 12px 14px;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 6px;
+    font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}

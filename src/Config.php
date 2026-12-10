@@ -73,6 +73,12 @@ final class Config
         return ($this->data['alerts'] ?? 'on') !== 'off';
     }
 
+    /** True when the daily check installs a newer signed release by itself (WHM > Settings); default: only shown. */
+    public function updatesAutomatic(): bool
+    {
+        return ($this->data['updates'] ?? 'notify') === 'auto';
+    }
+
     /** An address of the hosting provider that gets a copy of every alert, or ''. */
     public function alertCopy(): string
     {

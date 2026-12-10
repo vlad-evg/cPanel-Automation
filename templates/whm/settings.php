@@ -87,7 +87,7 @@ $problem = static fn (string $key): string => isset($errors[$key]) ? '<p class="
                     <input type="checkbox" name="alerts" value="on"<?= ($values['alerts'] ?? 'on') !== 'off' ? ' checked' : '' ?>>
                     <span>Tell the account owner by e-mail when a certificate <strong>needs them</strong></span>
                 </label>
-                <p class="sp-help">Sent to the contact address of the cPanel account, through this server's own mail system: an order that ends soon, validation that waits for more than a day, an install or replacement that keeps failing, a certificate about to expire. Each occasion is sent once. The mails carry your name from above and no seller name.</p>
+                <p class="sp-help">Sent to the contact address of the cPanel account (or the address the owner chose on their E-mail alerts page), through this server's own mail system: an order that ends soon, validation that waits for more than a day, an install or replacement that keeps failing, a certificate about to expire. Each occasion is sent once. The mails carry your name from above and no seller name.</p>
             </div>
             <div>
                 <label class="sp-label" for="sp-copy">Send a copy to</label>
@@ -114,6 +114,18 @@ $problem = static fn (string $key): string => isset($errors[$key]) ? '<p class="
                 <?= $problem('wildcard_dns_email_minutes') ?>
                 <p class="sp-help">65 by default. 0 = never. A wildcard name cannot be proven with a file, so it gets less time.</p>
             </div>
+        </div>
+    </div>
+
+    <div class="sp-card">
+        <div class="sp-card__head"><h2 class="sp-subtitle">Updates</h2></div>
+        <div class="sp-card__body">
+            <input type="hidden" name="updates_shown" value="1">
+            <label class="sp-check">
+                <input type="checkbox" name="updates" value="auto"<?= ($values['updates'] ?? 'notify') === 'auto' ? ' checked' : '' ?>>
+                <span>Install new versions <strong>automatically</strong></span>
+            </label>
+            <p class="sp-help">The module looks for a new version once a day. Off: a new version is only shown on the <a href="<?= $e($self . '?page=update') ?>">Updates</a> page, where you install it. Every version is checked against the publisher's signature before it is installed, and the previous version is kept so you can go back.</p>
         </div>
     </div>
 

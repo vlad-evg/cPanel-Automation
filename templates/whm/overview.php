@@ -33,6 +33,7 @@ $ago = static function (int $time): string {
     <div class="sp-row">
         <a class="sp-btn" href="<?= $e($self . '?page=logs') ?>">Logs</a>
         <a class="sp-btn" href="<?= $e($self . '?page=settings') ?>">Settings</a>
+        <a class="sp-btn" href="<?= $e($self . '?page=update') ?>">Updates</a>
         <a class="sp-btn" href="<?= $e($self . '?page=diagnostics') ?>" title="One text file for support: versions, scheduler, settings, certificates and recent problems with their trace IDs">Download diagnostics</a>
         <form method="post" action="<?= $e($self) ?>">
             <input type="hidden" name="<?= $e($guard::FIELD) ?>" value="<?= $e($guard->token('run')) ?>">
@@ -41,6 +42,13 @@ $ago = static function (int $time): string {
         </form>
     </div>
 </div>
+
+<?php if (($newVersion ?? '') !== ''): ?>
+<div class="sp-notice sp-notice--info" role="status">
+    <p class="sp-notice__title">Version <?= $e($newVersion) ?> is available</p>
+    <p><a href="<?= $e($self . '?page=update') ?>">See what is new and install it</a></p>
+</div>
+<?php endif; ?>
 
 <?php if ($flash !== null): ?>
 <?= $this->part('notice', $flash) ?>

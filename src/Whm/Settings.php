@@ -12,7 +12,7 @@ use SslPlugin\Config;
  */
 final class Settings
 {
-    public const DEFAULTS = ['environment' => 'production', 'brand_name' => '', 'accent_colour' => '', 'support_url' => '', 'renewal_url' => '', 'alerts' => 'on', 'alert_copy' => '', 'logo' => '', 'dns_email_hours' => '8', 'wildcard_dns_email_minutes' => '65'];
+    public const DEFAULTS = ['environment' => 'production', 'brand_name' => '', 'accent_colour' => '', 'support_url' => '', 'renewal_url' => '', 'alerts' => 'on', 'alert_copy' => '', 'logo' => '', 'dns_email_hours' => '8', 'wildcard_dns_email_minutes' => '65', 'updates' => 'notify'];
 
     /** @return array<string,string> what is saved now, with defaults for what is missing */
     public static function current(string $file = Config::FILE): array
@@ -64,6 +64,9 @@ final class Settings
         if ($values['alert_copy'] !== '' && \SslPlugin\Alert\SendmailMailer::address($values['alert_copy']) === '') {
             $errors['alert_copy'] = 'Please enter one e-mail address, or leave it empty.';
         }
+
+        // new versions: only shown in WHM (default), or installed by the daily check; an older form keeps the default
+        $values['updates'] = isset($form['updates_shown']) && $text('updates') === 'auto' ? 'auto' : 'notify';
 
         // a form without these fields (an older page left open) keeps the defaults
         foreach (['dns_email_hours' => [72, 'hours, from 1 to 72'], 'wildcard_dns_email_minutes' => [4320, 'minutes, from 1 to 4320']] as $key => [$max, $what]) {
