@@ -11,7 +11,7 @@ certificates; no production server has run it yet.
 | Older cPanel & WHM versions | Not tried |
 | CloudLinux, other operating systems cPanel supports | Not tried |
 | Jupiter theme | Tried |
-| Meridian theme | Icon and pages work; plain page frame instead of cPanel's own |
+| Meridian theme | Tried: icon and pages work, in a page of their own with Meridian's fonts and a way back to cPanel. cPanel 138 gives third-party pages no Meridian frame (its extensions are cards only) |
 | Apache | Tried |
 | LiteSpeed / OpenLiteSpeed | Validation file self-check adjusted; not tried end to end |
 
@@ -57,7 +57,7 @@ certificates; no production server has run it yet.
 ## Not there yet
 
 - Release package and update from inside WHM with a signed package.
-- cPanel's own page frame under the Meridian theme.
+- The Meridian frame around the page, once cPanel offers one to plugins (used automatically then).
 - Migration from AutoInstall SSL 3.x.
 - A reseller's overview of their accounts.
 - Languages other than English.

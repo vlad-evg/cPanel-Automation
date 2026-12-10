@@ -2,6 +2,9 @@
 
 Short public list. All versions so far are development versions; there is no release package yet.
 
+## 0.24.2 – 2026-12-10
+- Meridian theme: the page uses Meridian's fonts and a lighter top bar with the way back to cPanel.
+
 ## 0.24.1 – 2026-12-10
 - Documentation: administrator guide, user guide, compatibility page, this changelog.
 

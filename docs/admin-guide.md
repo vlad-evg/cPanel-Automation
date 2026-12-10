@@ -151,8 +151,9 @@ Commands: `version`, `store:list` (the account's certificates), `job:run` (run t
 ## Known limits
 
 - No release package and no update from inside WHM yet; update with the install script.
-- Under the Meridian theme the page opens in a plain frame with a *Back to cPanel* link instead of the full
-  cPanel frame.
+- Under the Meridian theme the page opens on its own, in Meridian's fonts with a *Back to cPanel* link: cPanel 138
+  gives no Meridian frame to any third-party page (its extensions can only add cards). When a later cPanel offers
+  one, the plugin uses it without an update.
 - Organisation and extended validation (OV / EV) are not built.
 - A reseller has no overview of their accounts' certificates.
 - English only.

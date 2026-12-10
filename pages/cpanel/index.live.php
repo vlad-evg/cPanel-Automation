@@ -28,7 +28,7 @@ $cpanel = new CPANEL();
 $config = Config::load();
 $guard  = FormGuard::fromEnvironment();
 $view   = new View('/usr/local/cpanel/3rdparty/sslplugin/templates', ['self' => CpanelApp::SELF, 'guard' => $guard]);
-$frame  = new PageFrame($cpanel, 'SSL Certificates', 'sslplugin');
+$frame  = new PageFrame($cpanel, 'SSL Certificates', 'sslplugin', dirname(__DIR__));
 $log    = null;
 
 try {
