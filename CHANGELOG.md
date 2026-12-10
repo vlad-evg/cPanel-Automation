@@ -1,0 +1,44 @@
+# Changelog
+
+Short public list. All versions so far are development versions; there is no release package yet.
+
+## 0.24.1 – 2026-12-10
+- Documentation: administrator guide, user guide, compatibility page, this changelog.
+
+## 0.24.0 – 2026-12-09
+- "HTTPS for visitors" on a certificate's page: cPanel's redirect from HTTP to HTTPS, per website.
+
+## 0.23.0 – 0.23.2 – 2026-12-09
+- "Needs your attention" at the top of the certificate list.
+- A server error from the certificate service after an order or replacement no longer counts as refused: the
+  order is checked first and nothing is sent twice.
+- A replacement asked for by hand no longer promises an automatic retry when it is refused.
+
+## 0.22.0 – 2026-12-09
+- Signature check for future updates, without the sodium extension.
+
+## 0.21.0 – 2026-12-09
+- Activity screen for the account; the `www.` address can be added on multi-domain orders.
+
+## 0.19.0 – 0.20.0 – 2026-12-09
+- Prove a waiting name another way; send the approval e-mail again.
+- WHM Logs page with trace IDs.
+
+## 0.16.0 – 0.18.0 – 2026-12-08
+- Checks before an order is sent (CAA, where the name points, the validation file seen from outside).
+- Change the extra names on a replacement.
+- Names taken off a certificate are given back to AutoSSL.
+
+## 0.14.0 – 0.15.0 – 2026-12-08
+- Order limits from the token: how many extra names and wildcards.
+- A wildcard also goes on the subdomains one level below that have no certificate of their own.
+
+## 0.10.0 – 0.13.0 – 2026-12-06
+- E-mail alerts, cPanel hooks, branding with logo, downloads.
+
+## 0.9.0 – 2026-12-06
+- Renewal: warnings before the order ends, Renew with a new token.
+
+## 0.1.0 – 0.8.0 – 2026-12-05
+- Token, order, domain validation, install, background job, WHM overview and settings, automatic and manual
+  replacement, take over a certificate replaced elsewhere, server move.
