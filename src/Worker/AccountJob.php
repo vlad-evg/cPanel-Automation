@@ -200,6 +200,7 @@ final class AccountJob
                         $record->installed['sites'] = $left;
                     } else {
                         $record->installed      = null;
+                        $record->lostSitesAt    = time();
                         $record->installTriedAt = time();
                         $record->lastError      = (count($sites) === 1 ? 'The website ' . $sites[0] . ' is' : 'The websites ' . implode(', ', $sites) . ' are')
                             . ' no longer part of this hosting account, so this certificate is not installed any more.'

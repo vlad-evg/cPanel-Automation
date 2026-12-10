@@ -102,7 +102,10 @@ final class Installer
 
         // A website that another certificate of this account took over stays with that one: an order that was
         // installed before never puts itself back over it. Only an order's very first install takes a website over.
-        $held  = $record->installed !== null ? $this->heldByOthers($record, $sites, $bundle->fingerprint) : [];
+        // An order whose websites left the account was installed before too: a wildcard that lost its subdomain
+        // does not take the main domain away from the certificate that is on it now.
+        $again = $record->installed !== null || $record->lostSitesAt > 0;
+        $held  = $again ? $this->heldByOthers($record, $sites, $bundle->fingerprint) : [];
         $sites = array_values(array_diff($sites, array_keys($held)));
         if ($sites === []) {
             unset($key);
@@ -112,7 +115,7 @@ final class Installer
 
         // A website that uses another valid certificate now (the owner, or the panel for them, put it there after
         // this one) keeps it: this one comes back only when the owner asks for it.
-        $away = $record->installed !== null && !$takeBack ? $this->away($record, $sites, $bundle->fingerprint) : [];
+        $away = $again && !$takeBack ? $this->away($record, $sites, $bundle->fingerprint) : [];
         $sites = array_values(array_diff($sites, array_keys($away)));
         if ($sites === []) {
             unset($key);
@@ -143,6 +146,7 @@ final class Installer
 
         $record = $this->change($recordId, static function (Record $r) use ($bundle, $done, $failed, $keyId, $away): void {
             $r->away        = $away === [] ? null : $away;
+            $r->lostSitesAt = 0;
             $r->keyId       = $keyId; // the key the certificate really belongs to (it may have been found in cPanel)
             $r->unseenSince = 0;
             $r->filesSeenAt = time();

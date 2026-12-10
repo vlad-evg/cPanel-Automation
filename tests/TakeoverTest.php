@@ -243,6 +243,40 @@ return [
         same($other['cert'], $uapi->state['served']);
         check($record->installed !== null && $record->lastError === '', 'installed again by itself');
     },
+    'website gone: an order that lost its websites does not take a website back from the order that holds it now' => static function () use ($home, $add, $read, $cpanel, $job, $issued, $files, $ours, $other): void {
+        $dir  = $home();
+        // this order's websites left the account; meanwhile another order of the account protects example.tld
+        $lost = $add($dir, 's', static function (Record $r): void {
+            $r->installed   = null;
+            $r->lostSitesAt = time() - 3600;
+            $r->keyId       = 'key-back';
+            $r->ownKeyIds   = ['key-back'];
+        });
+        $holder = $add($dir, 's', static function (Record $r): void {
+            $r->token = rtrim(base64_encode(str_repeat('Hd7#', 10)), '=');
+        });
+        $uapi = $cpanel($dir, ['key-back' => $other['key']]);
+        $job($dir, $uapi, new FakeTransport([$issued, $files($other), $issued, $files($ours)]))->run();
+        same($ours['cert'], $uapi->state['served'], 'the website keeps the certificate of the order that holds it');
+        $record = $read($dir, $lost);
+        same(null, $record->installed);
+        same($holder, $record->replacedBy, 'and this order steps back');
+
+        // without that history (a first install) the same order takes the website, as before
+        $dir2  = $home();
+        $first = $add($dir2, 's', static function (Record $r): void {
+            $r->installed = null;
+            $r->keyId     = 'key-back';
+            $r->ownKeyIds = ['key-back'];
+        });
+        $add($dir2, 's', static function (Record $r): void {
+            $r->token = rtrim(base64_encode(str_repeat('Hd7#', 10)), '=');
+        });
+        $uapi2 = $cpanel($dir2, ['key-back' => $other['key']]);
+        $job($dir2, $uapi2, new FakeTransport([$issued, $files($other), $issued, $files($ours)]))->run();
+        same($other['cert'], $uapi2->state['served'], 'a first install still takes the website over');
+        check($read($dir2, $first)->installed !== null && $read($dir2, $first)->lostSitesAt === 0, 'installed');
+    },
     'takeover: once the private key is uploaded to cPanel the certificate is installed with it' => static function () use ($home, $add, $read, $cpanel, $app, $form, $elsewhere, $issued, $files, $other, $job): void {
         $dir = $home();
         $id  = $add($dir);

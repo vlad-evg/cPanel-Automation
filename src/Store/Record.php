@@ -68,6 +68,12 @@ final class Record
      */
     public int $unseenSince = 0;
     /**
+     * Since when the certificate is off every website because its websites left the account (0 = not the case).
+     * It was installed before, so when a website returns it comes back like any later install: never over
+     * another certificate that took the website in the meantime.
+     */
+    public int $lostSitesAt = 0;
+    /**
      * Set when the order's current certificate was issued for a private key this server does not have
      * (replaced somewhere else): {seen_at}. Nothing automatic happens with it until the owner decides.
      * @var array<string,mixed>|null
@@ -128,7 +134,7 @@ final class Record
         'own_key_ids' => 'ownKeyIds', 'own_csr_ids' => 'ownCsrIds', 'operation' => 'operation', 'installed' => 'installed',
         'proofs' => 'proofs', 'rechecked_at' => 'recheckedAt', 'install_tried_at' => 'installTriedAt',
         'reissue_tried_at' => 'reissueTriedAt', 'reissue_failures' => 'reissueFailures',
-        'unseen_since' => 'unseenSince', 'files_seen_at' => 'filesSeenAt', 'foreign' => 'foreign', 'manage' => 'manage',
+        'unseen_since' => 'unseenSince', 'lost_sites_at' => 'lostSitesAt', 'files_seen_at' => 'filesSeenAt', 'foreign' => 'foreign', 'manage' => 'manage',
         'order_ends_at' => 'orderEndsAt', 'renews' => 'renews', 'replaced_by' => 'replacedBy', 'away' => 'away', 'choices' => 'choices', 'san' => 'san',
         'pending_since' => 'pendingSince', 'waits' => 'waits', 'mailed' => 'mailed', 'problem_since' => 'problemSince', 'alerts' => 'alerts',
         'created_at' => 'createdAt', 'updated_at' => 'updatedAt', 'checked_at' => 'checkedAt', 'last_error' => 'lastError',
