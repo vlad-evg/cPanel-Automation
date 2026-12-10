@@ -332,7 +332,7 @@ $redirectForm = function (string $site, bool $on) use ($e, $guard, $id, $here): 
 <div class="sp-card" style="margin-top:16px">
     <div class="sp-card__head"><h2 class="sp-subtitle">Replaced by another system</h2></div>
     <div class="sp-card__body sp-stack">
-        <p class="sp-small sp-muted">This server does not replace this certificate. We look once a day for a new version and install it when its private key is in <?= \SslPlugin\View\View::e(\SslPlugin\Panel\PanelName::get()) ?> (SSL/TLS &rarr; Private Keys).</p>
+        <p class="sp-small sp-muted">This server does not replace this certificate. We look once a day for a new version and install it when its private key is in <?= \SslPlugin\View\View::e(\SslPlugin\Panel\PanelName::get()) ?> (<?= \SslPlugin\View\View::e(\SslPlugin\Panel\PanelName::keyPlace()) ?>).</p>
         <div class="sp-row">
 <?php if ($foreign ?? false): ?>
             <?= $button('install', 'I uploaded the key, look again') ?>
