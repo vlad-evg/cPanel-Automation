@@ -29,7 +29,7 @@ $plugin = static function (string $version, string $core, string $says = ''): ar
         'src/Autoload.php'     => "<?php\n",
         'bin/update.php'       => "<?php\n",
         'bin/scheduler.php'    => "<?php\necho 'scheduler';\n",
-        'bin/sslplugin.php'    => "<?php\necho " . var_export($says !== '' ? $says : $version, true) . ", \"\\n\";\n",
+        'bin/sslplugin.php'    => "<?php\necho " . var_export($says !== '' ? $says : $version . ' (PHP 8.4.28)', true) . ", \"\\n\";\n",
         'pages/cpanel/assets/sslplugin.css' => ".sp{}\n",
         'packaging/install.sh' => "#!/bin/bash\nset -e\nSRC=\"\$(cd \"\$(dirname \"\$0\")/..\" && pwd)\"\nrm -rf " . $core . ".new && mkdir -p " . $core . ".new\n"
             . "cp -r \"\$SRC\"/src \"\$SRC\"/bin \"\$SRC\"/pages \"\$SRC\"/packaging \"\$SRC\"/VERSION " . $core . ".new/\n"

@@ -248,7 +248,8 @@ final class Updater
     private function health(string $version): string
     {
         [$code, $out] = ($this->run)([self::PHP, $this->core . '/bin/sslplugin.php', 'version']);
-        if ($code !== 0 || trim($out) !== $version) {
+        // the version command says "X.Y.Z (PHP 8.4.28)"
+        if ($code !== 0 || strtok(trim($out), " \n") !== $version) {
             return 'Version ' . $version . ' did not start after the install (' . self::short($out) . ').';
         }
         [$code, $out] = ($this->run)([self::PHP, '-l', $this->core . '/bin/scheduler.php']);
