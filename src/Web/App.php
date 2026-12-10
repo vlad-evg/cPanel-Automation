@@ -906,6 +906,7 @@ final class App
             'retiredBy' => $retired ? ($all->get($record->replacedBy)?->id ?? '') : null,
             'renews'    => $renews !== null && !Renewal::retired($renews) ? ['id' => $renews->id, 'name' => (string)($renews->names[0] ?? '')] : null,
             'orderEnds' => View::date($record->orderEndsAt),
+            'orderTerm' => View::term($record->termMonths),
             'id'        => $record->id,
             'title'     => $record->names[0] ?? 'New certificate',
             'status'    => Status::of($record, ($renewal['successor'] ?? '') !== ''),

@@ -2,6 +2,9 @@
 
 Short public list. All versions so far are development versions; there is no release package yet.
 
+## 0.29.0 – 2026-12-10
+- Certificate page: the period the order was bought for ("Order period: 1 year"), from the certificate service.
+
 ## 0.28.0 – 2026-12-10
 - Signed self-update. The module looks for a new version once a day; WHM shows it with its notes and installs it
   on request (or by itself, if set in WHM > Settings). Every version is checked against the publisher's

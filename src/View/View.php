@@ -55,6 +55,16 @@ final class View
     }
 
     /** Day Month Year, the way the customer reads a date; '' for no date. */
+    /** A period in months as people say it: "1 year", "2 years", "18 months"; '' when not known */
+    public static function term(int $months): string
+    {
+        return match (true) {
+            $months <= 0       => '',
+            $months % 12 === 0 => ($months / 12) . ($months === 12 ? ' year' : ' years'),
+            default            => $months . ($months === 1 ? ' month' : ' months'),
+        };
+    }
+
     public static function date(int|string|null $time): string
     {
         if ($time === null || $time === '' || $time === 0) {

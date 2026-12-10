@@ -84,6 +84,9 @@ final class Redeemer
         if ($snapshot->san !== null) {
             $record->san = $snapshot->san;
         }
+        if ($snapshot->term > 0) {
+            $record->termMonths = $snapshot->term;
+        }
         if ($snapshot->domains !== []) {
             // the Gateway may list an automatically added "www." name first; the name the order was made for stays first
             $main          = (string)($record->names[0] ?? '');

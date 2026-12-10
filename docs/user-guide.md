@@ -67,6 +67,7 @@ At the top of the list, **Needs your attention** gathers what is waiting for you
   is not installed here (yet), and the private key as long as it is in your cPanel account.
 - **Replace now** (a reissue), for example to add or remove a name, or when the private key may have been seen
   by someone else. The website keeps the current certificate until the new one is installed.
+- The certificate page shows the order period (for example 1 year) and the day the order ends.
 - **Renew** with a new token before the order ends. The form is filled from the old certificate.
 - **HTTPS for visitors**: per website, switch the redirect from HTTP to HTTPS on or off. A visitor who opens
   `http://` is then sent to `https://`. Switch it on when every page of your website works over HTTPS. cPanel

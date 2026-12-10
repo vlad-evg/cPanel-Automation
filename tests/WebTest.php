@@ -183,4 +183,30 @@ return [
         check(str_contains($app($dir, $new, $none)->handle('POST', ['page' => 'alerts'], $post('alerts', ['on' => '1'])), 'no alert e-mails can be sent'), 'on without any address: saved with a warning');
         same(false, (new AccountStore($dir, 'server-a'))->read()->mailsOff);
     },
+    'view: the order period comes from the Gateway, shown in words, and stays when an answer has none' => static function () use ($home, $app, $new, $pending, $post, $tss): void {
+        $dir = $home();
+        $app($dir, $new)->handle('POST', ['page' => 'add'], $post('add', ['token' => $tss]));
+        $id = (new AccountStore($dir, 'server-a'))->read()->all()[0]->id;
+        check(!str_contains($app($dir, $pending)->handle('GET', ['page' => 'view', 'id' => $id], []), 'Order period'), 'no term: nothing shown');
+
+        $withTerm = $pending;
+        $withTerm['items'][0]['term'] = 24;
+        check(str_contains($app($dir, $withTerm)->handle('GET', ['page' => 'view', 'id' => $id], []), '<dt>Order period</dt>' . "\n" . '                <dd>2 years</dd>'), 'shown');
+        same(24, (new AccountStore($dir, 'server-a'))->read()->get($id)->termMonths, 'kept in the record');
+        same(24, (new AccountStore($dir, 'server-a'))->read()->get($id)->toArray()['term_months']);
+
+        $nullTerm = $pending;
+        $nullTerm['items'][0]['term'] = null; // the vendor does not report it
+        check(str_contains($app($dir, $nullTerm)->handle('GET', ['page' => 'view', 'id' => $id], []), '2 years'), 'a later answer without it keeps what was known');
+
+        same('1 year', \SslPlugin\View\View::term(12));
+        same('5 years', \SslPlugin\View\View::term(60));
+        same('18 months', \SslPlugin\View\View::term(18));
+        same('', \SslPlugin\View\View::term(0));
+        foreach ([0, -12, '12', 12.0, 999, null] as $odd) {
+            $answer = $pending;
+            $answer['items'][0]['term'] = $odd;
+            same(0, \SslPlugin\Order\Snapshot::fromGateway($answer)->term, 'not a usable term: ' . var_export($odd, true));
+        }
+    },
 ];

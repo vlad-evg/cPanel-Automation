@@ -29,6 +29,7 @@
  * @var string|null $retiredBy  not null when a renewed order took over: its record ID ('' when that was removed)
  * @var array{id:string,name:string}|null $renews  the certificate this order renews, while that is still in place
  * @var string $orderEnds  date the order ends, '' when not known
+ * @var string $orderTerm  the period the order was bought for ("2 years"), '' when not known
  * @var bool $lastOne  the installed certificate runs to the end of the order
  * @var bool $downloadable  installed here: its files can be downloaded
  * @var array<string,bool>|null $redirects  the websites it is installed on, with the panel's HTTPS redirect on/off; null: not offered
@@ -242,6 +243,10 @@ $renewBtns  = ($renewal['url'] !== '' ? '<a class="sp-btn sp-btn--primary" href=
 <?php if ($checked > 0): ?>
                 <dt>Last checked</dt>
                 <dd><?= $e(gmdate('j M Y, H:i', $checked)) ?> UTC</dd>
+<?php endif; ?>
+<?php if (($orderTerm ?? '') !== ''): ?>
+                <dt>Order period</dt>
+                <dd><?= $e($orderTerm) ?></dd>
 <?php endif; ?>
 <?php if (($orderEnds ?? '') !== ''): ?>
                 <dt>Order ends</dt>

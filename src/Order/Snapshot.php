@@ -46,6 +46,8 @@ final class Snapshot
          * @var array{single:int,wildcard:int}|null
          */
         public readonly ?array $san = null,
+        /** the period the order was bought for, in months (12, 24...); 0 when the Gateway does not say */
+        public readonly int $term = 0,
     ) {
     }
 
@@ -84,6 +86,7 @@ final class Snapshot
             $domains,
             self::time($item['subscription']['end'] ?? null),
             $item === [] ? null : self::san($item['san'] ?? null),
+            is_int($item['term'] ?? null) && $item['term'] > 0 && $item['term'] <= 120 ? $item['term'] : 0,
         );
     }
 

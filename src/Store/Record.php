@@ -106,6 +106,8 @@ final class Record
     public ?array $choices = null;
     /** extra names the order includes, as the Gateway last said: {single, wildcard}; null = not known (older records) @var array<string,int>|null */
     public ?array $san = null;
+    /** the period the order was bought for, in months, as the Gateway last said; 0 = not known */
+    public int $termMonths = 0;
 
     /** since when the order has been waiting at the certificate authority (0 = it is not waiting) */
     public int $pendingSince = 0;
@@ -135,7 +137,7 @@ final class Record
         'proofs' => 'proofs', 'rechecked_at' => 'recheckedAt', 'install_tried_at' => 'installTriedAt',
         'reissue_tried_at' => 'reissueTriedAt', 'reissue_failures' => 'reissueFailures',
         'unseen_since' => 'unseenSince', 'lost_sites_at' => 'lostSitesAt', 'files_seen_at' => 'filesSeenAt', 'foreign' => 'foreign', 'manage' => 'manage',
-        'order_ends_at' => 'orderEndsAt', 'renews' => 'renews', 'replaced_by' => 'replacedBy', 'away' => 'away', 'choices' => 'choices', 'san' => 'san',
+        'order_ends_at' => 'orderEndsAt', 'renews' => 'renews', 'replaced_by' => 'replacedBy', 'away' => 'away', 'choices' => 'choices', 'san' => 'san', 'term_months' => 'termMonths',
         'pending_since' => 'pendingSince', 'waits' => 'waits', 'mailed' => 'mailed', 'problem_since' => 'problemSince', 'alerts' => 'alerts',
         'created_at' => 'createdAt', 'updated_at' => 'updatedAt', 'checked_at' => 'checkedAt', 'last_error' => 'lastError',
     ];
