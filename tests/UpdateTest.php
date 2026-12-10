@@ -153,6 +153,7 @@ return [
         same(true, $up->rollback(4000)['ok']);
         same('1.0.0', $version($core));
         same(false, $up->rollback(5000)['ok'], 'one step back only');
+        same('Version 1.0.0 is installed again.', $up->state()['last']['message'], 'the refusal does not hide the last real result');
         same('1.0.0', $version($core));
     },
     'update: a changed package, a file outside the list or a missing file changes nothing' => static function () use ($canSign, $keyPair, $tmp, $plugin, $publish, $installed, $updater, $version): void {

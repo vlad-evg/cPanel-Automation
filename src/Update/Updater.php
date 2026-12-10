@@ -81,7 +81,7 @@ final class Updater
         $from = $this->installedVersion();
         $lock = $this->lock();
         if ($lock === null) {
-            return $this->finish(false, 'An update is already running.', $from, '', $now, false);
+            return $this->finish(false, 'An update is already running.', $from, '', $now, false, false);
         }
         $to = '';
         try {
@@ -131,10 +131,10 @@ final class Updater
         $to   = $this->backupVersion();
         $lock = $this->lock();
         if ($lock === null) {
-            return $this->finish(false, 'An update is already running.', $from, $to, $now, false);
+            return $this->finish(false, 'An update is already running.', $from, $to, $now, false, false);
         }
         if ($to === '' || !version_compare($to, $from, '<')) {
-            return $this->finish(false, 'There is no earlier version to go back to.', $from, $to, $now, false);
+            return $this->finish(false, 'There is no earlier version to go back to.', $from, $to, $now, false, false);
         }
         $backup = $this->work . '/backup';
         // the kept copy is copied again first: its own installer replaces the live folder it came from
@@ -340,10 +340,12 @@ final class Updater
     }
 
     /** @return array{ok:bool,message:string,from:string,to:string} */
-    private function finish(bool $ok, string $message, string $from, string $to, int $now, bool $changed): array
+    private function finish(bool $ok, string $message, string $from, string $to, int $now, bool $changed, bool $record = true): array
     {
         $result = ['ok' => $ok, 'message' => $message, 'from' => $from, 'to' => $to];
-        $this->remember(['last' => $result + ['at' => $now, 'changed' => $changed]]);
+        if ($record) { // a refusal before anything was tried keeps the last real result on the WHM page
+            $this->remember(['last' => $result + ['at' => $now, 'changed' => $changed]]);
+        }
         if ($this->lockHandle !== null) {
             flock($this->lockHandle, LOCK_UN);
             fclose($this->lockHandle);
