@@ -227,17 +227,17 @@ final class App
                 $to     = $values['to'] === '' ? '' : \SslPlugin\Alert\SendmailMailer::address($values['to']);
                 if ($values['to'] !== '' && $to === '') {
                     $error = 'This does not look like an e-mail address.';
-                } elseif ($values['on'] && $to === '' && $contact === '') {
-                    $error = 'Your account has no contact address in ' . PanelName::get() . '. Please enter the address the e-mails should go to.';
                 } else {
                     $this->store->update(static function (StoreData $data) use ($values, $to): void {
                         $data->mailsOff = !$values['on'];
                         $data->mailTo   = $to;
                     });
                     $values['to'] = $to;
-                    $flash = $values['on']
-                        ? ['title' => 'Saved', 'text' => 'Alert e-mails go to ' . ($to !== '' ? $to : $contact) . '.', 'tone' => 'success']
-                        : ['title' => 'Saved', 'text' => 'You get no alert e-mails for this account. Anything that needs you is still shown at the top of the certificates page.', 'tone' => 'success'];
+                    $flash = match (true) {
+                        $values['on'] && $to === '' && $contact === '' => ['title' => 'Saved, but no address yet', 'text' => 'Your account has no contact address in ' . PanelName::get() . ', so no alert e-mails can be sent. Enter an address here or set your contact address.', 'tone' => 'warning'],
+                        $values['on'] => ['title' => 'Saved', 'text' => 'Alert e-mails go to ' . ($to !== '' ? $to : $contact) . '.', 'tone' => 'success'],
+                        default => ['title' => 'Saved', 'text' => 'You get no alert e-mails for this account. Anything that needs you is still shown at the top of the certificates page.', 'tone' => 'success'],
+                    };
                 }
             }
         }

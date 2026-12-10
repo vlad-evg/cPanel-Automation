@@ -180,6 +180,7 @@ return [
         same(true, (new AccountStore($dir, 'server-a'))->read()->mailsOff);
 
         $none = new FakeUapi(['Variables::get_user_information' => ['contact_email' => '']]);
-        check(str_contains($app($dir, $new, $none)->handle('POST', ['page' => 'alerts'], $post('alerts', ['on' => '1'])), 'no contact address'), 'on needs some address');
+        check(str_contains($app($dir, $new, $none)->handle('POST', ['page' => 'alerts'], $post('alerts', ['on' => '1'])), 'no alert e-mails can be sent'), 'on without any address: saved with a warning');
+        same(false, (new AccountStore($dir, 'server-a'))->read()->mailsOff);
     },
 ];
