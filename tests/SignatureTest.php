@@ -57,7 +57,16 @@ return [
         same(null, Signature::rawKey("-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE\n-----END PUBLIC KEY-----"), 'not an Ed25519 key');
         same($public, Signature::rawKey((string)Signature::pem($public)), 'PEM and raw forms agree');
     },
-    'signature: no release key is shipped yet, so every update is refused' => static function (): void {
-        same([], TrustedKeys::KEYS);
+    'signature: two release keys are trusted, both real Ed25519 public keys, and neither signs a stranger\'s data' => static function () use ($keyPair, $sign): void {
+        same(2, count(TrustedKeys::KEYS));
+        same(2, count(array_unique(TrustedKeys::KEYS)));
+        foreach (TrustedKeys::KEYS as $key) {
+            check(Signature::pem($key) !== null, 'a 32-byte key: ' . $key);
+        }
+        if (PHP_VERSION_ID < 80400) {
+            return;
+        }
+        [$key] = $keyPair();
+        check(!Signature::verify('x', $sign($key, 'x'), TrustedKeys::KEYS), 'a signature of another key is refused');
     },
 ];
