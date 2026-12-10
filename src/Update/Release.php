@@ -31,7 +31,16 @@ final class Release
      * @throws UpdateException when the description is not signed by a trusted key or is not one of this product
      * @throws SignatureUnavailableException when this PHP cannot check a signature
      */
-    public static function verified(string $json, string $signatureFile, array $trustedKeys): self
+    /** What a cPanel release must hold */
+    public const NEEDED = ['VERSION', 'packaging/install.sh', 'src/Autoload.php', 'bin/update.php'];
+
+    /**
+     * @param string[] $trustedKeys base64 raw Ed25519 public keys
+     * @param string $product the product this plugin is (another panel's release is refused)
+     * @param string $packageType 'zip' or 'tar.gz': the only kind of package accepted
+     * @param string[] $needed files a complete package of this product holds
+     */
+    public static function verified(string $json, string $signatureFile, array $trustedKeys, string $product = self::PRODUCT, string $packageType = 'zip', array $needed = self::NEEDED): self
     {
         $sig = json_decode($signatureFile, true);
         if (!is_array($sig) || !is_string($sig['sig'] ?? null) || !Signature::verify($json, $sig['sig'], $trustedKeys)) {
@@ -41,7 +50,7 @@ final class Release
         if (!is_array($data) || ($data['format'] ?? null) !== self::FORMAT) {
             throw new UpdateException('The release description has a format this version does not know. Please update by hand.');
         }
-        if (($data['product'] ?? null) !== self::PRODUCT) {
+        if (($data['product'] ?? null) !== $product) {
             throw new UpdateException('The signed release is for another product. Nothing was installed.');
         }
         $version = $data['version'] ?? null;
@@ -50,7 +59,7 @@ final class Release
         $sha     = $data['sha256'] ?? null;
         $files   = $data['files'] ?? null;
         if (!is_string($version) || !preg_match('/^\d{1,4}\.\d{1,4}\.\d{1,4}(-[a-z0-9.]{1,20})?$/', $version)
-            || !is_string($asset) || !preg_match('/^[A-Za-z0-9._-]{1,100}\.zip$/', $asset)
+            || !is_string($asset) || !preg_match('/^[A-Za-z0-9._-]{1,100}\.' . preg_quote($packageType, '/') . '$/', $asset)
             || !is_int($size) || $size < 1 || $size > self::MAX_SIZE
             || !is_string($sha) || !preg_match('/^[0-9a-f]{64}$/', $sha)
             || !is_array($files) || $files === []) {
@@ -61,9 +70,9 @@ final class Release
                 throw new UpdateException('The release names a file it may not contain. Nothing was installed.');
             }
         }
-        foreach (['VERSION', 'packaging/install.sh', 'src/Autoload.php', 'bin/update.php'] as $needed) {
-            if (!isset($files[$needed])) {
-                throw new UpdateException('The release is not a complete plugin (' . $needed . ' is missing). Nothing was installed.');
+        foreach ($needed as $file) {
+            if (!isset($files[$file])) {
+                throw new UpdateException('The release is not a complete plugin (' . $file . ' is missing). Nothing was installed.');
             }
         }
 

@@ -129,6 +129,36 @@ return [
             throws(UpdateException::class, static fn () => Release::verified($j, $s, [$public]), $what);
         }
     },
+    'update: with sodium (DirectAdmin PHP) a release of another panel is checked by product, package type and its own files' => static function (): void {
+        if (!function_exists('sodium_crypto_sign_keypair')) {
+            return;
+        }
+        $pair   = sodium_crypto_sign_keypair();
+        $public = base64_encode(sodium_crypto_sign_publickey($pair));
+        $sign   = static function (array $data) use ($pair): array {
+            $json = (string)json_encode($data);
+
+            return [$json, (string)json_encode(['key' => 'test', 'sig' => base64_encode(sodium_crypto_sign_detached($json, sodium_crypto_sign_secretkey($pair)))])];
+        };
+        $needed = ['plugin.conf', 'scripts/update.sh', 'core/src/Autoload.php', 'bin/update.php'];
+        $good   = ['format' => 1, 'product' => 'sslplugin-directadmin', 'version' => '0.11.0', 'asset' => 'sslplugin.tar.gz', 'size' => 10, 'sha256' => str_repeat('a', 64),
+            'files' => array_fill_keys($needed, str_repeat('b', 64))];
+        [$json, $sig] = $sign($good);
+        check(Signature::available(), 'sodium makes the check available below PHP 8.4');
+        same('0.11.0', Release::verified($json, $sig, [$public], 'sslplugin-directadmin', 'tar.gz', $needed)->version());
+        throws(UpdateException::class, static fn () => Release::verified($json, $sig, [$public]), 'a DirectAdmin release is refused by the cPanel plugin');
+        throws(UpdateException::class, static fn () => Release::verified($json . ' ', $sig, [$public], 'sslplugin-directadmin', 'tar.gz', $needed), 'changed after signing');
+        $other = base64_encode(sodium_crypto_sign_publickey(sodium_crypto_sign_keypair()));
+        throws(UpdateException::class, static fn () => Release::verified($json, $sig, [$other], 'sslplugin-directadmin', 'tar.gz', $needed), 'key not trusted');
+        foreach ([
+            'a ZIP where a tar.gz is expected' => ['asset' => 'sslplugin.zip'],
+            'cPanel plugin signed with the same key' => ['product' => 'sslplugin-cpanel'],
+            'no update script' => ['files' => array_diff_key($good['files'], ['scripts/update.sh' => 1])],
+        ] as $what => $change) {
+            [$j, $s] = $sign($change + $good);
+            throws(UpdateException::class, static fn () => Release::verified($j, $s, [$public], 'sslplugin-directadmin', 'tar.gz', $needed), $what);
+        }
+    },
     'update: a newer signed release is installed, the old one kept, and going back works once' => static function () use ($canSign, $keyPair, $tmp, $plugin, $publish, $installed, $updater, $version): void {
         if (!$canSign) {
             return;

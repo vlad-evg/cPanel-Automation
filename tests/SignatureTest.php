@@ -38,9 +38,22 @@ return [
     },
     'signature: broken signatures and keys are refused, never an error' => static function () use ($keyPair, $sign): void {
         if (PHP_VERSION_ID < 80400) {
+            if (function_exists('sodium_crypto_sign_keypair')) {
+                // checked through sodium: broken signatures and keys are refused just the same
+                $pair   = sodium_crypto_sign_keypair();
+                $public = base64_encode(sodium_crypto_sign_publickey($pair));
+                $sig    = base64_encode(sodium_crypto_sign_detached('x', sodium_crypto_sign_secretkey($pair)));
+                check(Signature::verify('x', $sig, [$public]), 'a good signature passes');
+                check(!Signature::verify('y', $sig, [$public]), 'another message');
+                check(!Signature::verify('x', '', [$public]) && !Signature::verify('x', 'not base64!', [$public]), 'empty, not base64');
+                check(!Signature::verify('x', base64_encode(substr((string)base64_decode($sig), 0, 63)), [$public]), 'short');
+                check(!Signature::verify('x', $sig, ['', 'abc', base64_encode(str_repeat('a', 31))]), 'keys of the wrong size');
+
+                return;
+            }
             try {
                 Signature::verify('x', 'eA==', [base64_encode(str_repeat('a', 32))]);
-                check(false, 'below PHP 8.4 a signature cannot be checked, so nothing may pass');
+                check(false, 'without OpenSSL Ed25519 or sodium a signature cannot be checked, so nothing may pass');
             } catch (\SslPlugin\Update\SignatureUnavailableException $e) {
                 check(str_contains($e->getMessage(), 'PHP 8.4'), 'the reason names the PHP version needed');
             }

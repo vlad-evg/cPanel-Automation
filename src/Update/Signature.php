@@ -8,8 +8,9 @@ namespace SslPlugin\Update;
  * Checks an Ed25519 signature over a release file (CP-38), the base of the signed self-update (CP-21).
  *
  * cPanel's own PHP has no sodium extension, so the check goes through OpenSSL, which signs and verifies Ed25519
- * from PHP 8.4 on (cPanel 138 ships 8.4; tested 2026-12-09). On an older PHP the check is not available and
- * the caller must refuse the update: a release is never installed unchecked.
+ * from PHP 8.4 on (cPanel 138 ships 8.4; tested 2026-12-09). A PHP without that but with sodium (DirectAdmin's
+ * PHP 8.3 has it built in) checks through sodium instead. With neither the check is not available and the caller
+ * must refuse the update: a release is never installed unchecked.
  *
  * Public keys and signatures travel as base64 of their raw bytes (32 and 64), the form the release tools print.
  * Several keys may be trusted at once, so a key can be replaced without breaking installed copies.
@@ -21,7 +22,17 @@ final class Signature
 
     public static function available(): bool
     {
+        return self::openssl() || self::sodium();
+    }
+
+    private static function openssl(): bool
+    {
         return PHP_VERSION_ID >= 80400 && defined('OPENSSL_KEYTYPE_ED25519') && function_exists('openssl_verify');
+    }
+
+    private static function sodium(): bool
+    {
+        return function_exists('sodium_crypto_sign_verify_detached');
     }
 
     /**
@@ -33,15 +44,19 @@ final class Signature
     public static function verify(string $message, string $signature, array $trustedKeys): bool
     {
         if (!self::available()) {
-            throw new SignatureUnavailableException('Updates need PHP 8.4 or newer with OpenSSL to check the signature (this server runs PHP ' . PHP_VERSION . ').');
+            throw new SignatureUnavailableException('Updates need PHP 8.4 or newer with OpenSSL, or PHP with sodium, to check the signature (this server runs PHP ' . PHP_VERSION . ' without either).');
         }
         $raw = base64_decode(trim($signature), true);
         if ($raw === false || strlen($raw) !== 64) {
             return false;
         }
+        $openssl = self::openssl();
         foreach ($trustedKeys as $key) {
             $pem = self::pem((string)$key);
-            if ($pem !== null && @openssl_verify($message, $raw, $pem, 0) === 1) {
+            if ($pem === null) {
+                continue;
+            }
+            if ($openssl ? @openssl_verify($message, $raw, $pem, 0) === 1 : self::sodiumVerify($message, $raw, (string)base64_decode(trim((string)$key), true))) {
                 return true;
             }
         }
@@ -50,6 +65,15 @@ final class Signature
         }
 
         return false;
+    }
+
+    private static function sodiumVerify(string $message, string $signature, string $publicKey): bool
+    {
+        try {
+            return sodium_crypto_sign_verify_detached($signature, $message, $publicKey);
+        } catch (\SodiumException $e) {
+            return false;
+        }
     }
 
     /** The PEM form of a base64 raw Ed25519 public key, null when it is not one */
