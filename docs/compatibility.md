@@ -51,7 +51,7 @@ certificates; no production server has run it yet.
 | AutoSSL next to the plugin, names given back to AutoSSL | Tried |
 | Subdomain removed, account renamed or removed, backup restored on the same server (hooks) | Tried |
 | Account transferred from another server | Not tried |
-| Downloads (certificate, intermediates, key, PFX) | Tried |
+| Downloads (certificate, intermediates, key, PFX), also of an issued certificate not installed here | Tried |
 | HTTPS redirect per website | Tried |
 
 ## Not there yet

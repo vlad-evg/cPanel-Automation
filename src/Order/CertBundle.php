@@ -54,6 +54,24 @@ final class CertBundle
      */
     public static function fromFiles(array $files, string $keyPem): self
     {
+        return self::build($files, $keyPem);
+    }
+
+    /**
+     * The certificate and its chain without a private key at hand (for downloading the public files only): the
+     * certificate is the one that is not a CA.
+     *
+     * @param array<int,mixed> $files
+     * @throws InstallException when the files hold no such certificate
+     */
+    public static function publicFiles(array $files): self
+    {
+        return self::build($files, null);
+    }
+
+    /** @param array<int,mixed> $files @param ?string $keyPem null = no key, pick the certificate that is not a CA */
+    private static function build(array $files, ?string $keyPem): self
+    {
         $all = [];
         foreach ($files as $file) {
             $content = is_array($file) ? (string)($file['content'] ?? '') : '';
@@ -71,12 +89,18 @@ final class CertBundle
 
         $leaf = null;
         foreach ($all as $print => $one) {
-            if (@openssl_x509_check_private_key($one['pem'], $keyPem)) {
+            $fits = $keyPem !== null
+                ? @openssl_x509_check_private_key($one['pem'], $keyPem)
+                : stripos((string)($one['info']['extensions']['basicConstraints'] ?? ''), 'CA:TRUE') === false;
+            if ($fits) {
                 $leaf = $print;
                 break;
             }
         }
         if ($leaf === null) {
+            if ($keyPem === null) {
+                throw new InstallException('The certificate files could not be read.');
+            }
             throw new InstallException('The certificate was issued for another private key than the one kept in ' . \SslPlugin\Panel\PanelName::get() . ', so it cannot be installed here.', self::OTHER_KEY);
         }
 

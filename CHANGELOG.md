@@ -2,6 +2,13 @@
 
 Short public list. All versions so far are development versions; there is no release package yet.
 
+## 0.26.0 – 2026-12-10
+- Downloads also for an issued certificate that no website here uses (not installed yet, not in use, managed
+  elsewhere): the files come from the certificate service, the key from cPanel when it is there.
+- Intermediates cPanel does not keep for a website are taken from the order when they belong to that certificate.
+- Fix: cPanel's "no bundle" sentence was taken for intermediate certificates (download with intermediates,
+  putting a previous certificate back).
+
 ## 0.25.0 – 2026-12-10
 - WHM overview: "Download diagnostics", one text file for support with versions, scheduler state, settings,
   certificates and recent problems with trace IDs.

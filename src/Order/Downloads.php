@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace SslPlugin\Order;
 
+use SslPlugin\Gateway\Client;
+use SslPlugin\Gateway\GatewayException;
+use SslPlugin\Gateway\Token;
 use SslPlugin\Panel\Keys;
 use SslPlugin\Panel\PanelException;
 use SslPlugin\Panel\PanelName;
@@ -15,9 +18,9 @@ use SslPlugin\Store\Record;
  * gateway, Windows): certificate, intermediate certificates, both together, the private key, or all of it in one
  * password-protected PFX file built here.
  *
- * Everything is read from the panel, where the certificate is installed: nothing is asked of the certificate service
- * and nothing is kept by the plugin. Only the certificate the website really uses is handed out, and the key only
- * when it belongs to that certificate.
+ * The certificate a website of the account serves is read from the panel. An issued certificate no website here uses
+ * (not installed yet, not in use, managed elsewhere) comes from the certificate service, the order's current files.
+ * Nothing is kept by the plugin. The key is only handed out when it is in the panel and belongs to the certificate.
  */
 final class Downloads
 {
@@ -26,7 +29,8 @@ final class Downloads
     public const PASSWORD_MIN = 8;
     public const PASSWORD_MAX = 128;
 
-    public function __construct(private readonly Sites $sites, private readonly Keys $keys)
+    /** @param ?Client $client for issued certificates no website here serves; null = only what is served */
+    public function __construct(private readonly Sites $sites, private readonly Keys $keys, private readonly ?Client $client = null)
     {
     }
 
@@ -39,8 +43,8 @@ final class Downloads
         if (!in_array($format, self::FORMATS, true)) {
             throw new DownloadException('That file is not on offer.');
         }
-        if ($record->installed === null) {
-            throw new DownloadException('This certificate is not installed on this server yet, so there is nothing to download.');
+        if ($record->installed === null && ($record->stage !== Snapshot::STAGE_ISSUED || $this->client === null)) {
+            throw new DownloadException('This certificate is not issued yet, so there is nothing to download.');
         }
         if ($format === 'pfx') {
             $length = strlen($password);
@@ -49,7 +53,18 @@ final class Downloads
             }
         }
 
-        $pair = $this->served($record);
+        $pair = $this->served($record) ?? $this->issued($record);
+        if ($pair['chain'] === '' && $this->client !== null && $record->stage === Snapshot::STAGE_ISSUED && in_array($format, ['chain', 'fullchain', 'pfx'], true)) {
+            // cPanel keeps no intermediates for this website: the order's, when they belong to this very certificate
+            try {
+                $issued = $this->issued($record);
+                if (hash_equals($pair['fingerprint'], $issued['fingerprint'])) {
+                    $pair['chain'] = $issued['chain'];
+                }
+            } catch (DownloadException $e) {
+                // keep what cPanel has
+            }
+        }
         $base = self::baseName((string)($record->names[0] ?? ''));
 
         switch ($format) {
@@ -86,11 +101,11 @@ final class Downloads
     }
 
     /**
-     * The certificate of this record as a website of the account serves it now.
+     * The certificate of this record as a website of the account serves it now, or null when none does.
      *
-     * @return array{fingerprint:string,certificate:string,key:string,chain:string}
+     * @return array{fingerprint:string,certificate:string,key:string,chain:string}|null
      */
-    private function served(Record $record): array
+    private function served(Record $record): ?array
     {
         $want = (string)($record->installed['fingerprint'] ?? '');
         foreach ((array)($record->installed['sites'] ?? []) as $site) {
@@ -100,16 +115,42 @@ final class Downloads
             }
         }
 
-        throw new DownloadException('Your website does not use this certificate at the moment, so it cannot be downloaded here. If it was just replaced, open this page again in a few minutes.');
+        return null;
+    }
+
+    /**
+     * The order's issued certificate from the certificate service, for one no website here serves.
+     *
+     * @return array{fingerprint:string,certificate:string,key:string,chain:string}
+     */
+    private function issued(Record $record): array
+    {
+        if ($this->client === null || $record->stage !== Snapshot::STAGE_ISSUED || $record->token === '') {
+            throw new DownloadException('Your website does not use this certificate at the moment, so it cannot be downloaded here. If it was just replaced, open this page again in a few minutes.');
+        }
+        try {
+            $answer = $this->client->files(Token::parse($record->token));
+            $bundle = CertBundle::publicFiles((array)($answer['files'] ?? []));
+        } catch (GatewayException $e) {
+            throw new DownloadException('The certificate could not be fetched from the certificate service. ' . $e->getMessage());
+        } catch (InstallException $e) {
+            throw new DownloadException('The certificate files from the certificate service could not be read.');
+        }
+
+        return ['fingerprint' => $bundle->fingerprint, 'certificate' => $bundle->certificate, 'key' => '', 'chain' => $bundle->chain];
     }
 
     /** @param array{fingerprint:string,certificate:string,key:string,chain:string} $pair */
     private function key(Record $record, array $pair): string
     {
         $key = $pair['key'];
-        if ($key === '') {
+        // the installed certificate's key, else the order's own (a certificate not installed here yet)
+        foreach (array_unique(array_filter([(string)($record->installed['key_id'] ?? ''), $record->keyId])) as $keyId) {
+            if ($key !== '' && @openssl_x509_check_private_key($pair['certificate'], $key)) {
+                break;
+            }
             try {
-                $key = $this->keys->keyText((string)($record->installed['key_id'] ?? ''));
+                $key = $this->keys->keyText($keyId);
             } catch (PanelException $e) {
                 $key = '';
             }

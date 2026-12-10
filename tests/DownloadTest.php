@@ -8,6 +8,7 @@ use SslPlugin\Cpanel\SiteCertificates;
 use SslPlugin\Cpanel\UapiException;
 use SslPlugin\Gateway\Client;
 use SslPlugin\Gateway\Environment;
+use SslPlugin\Gateway\HttpResponse;
 use SslPlugin\Gateway\TransportException;
 use SslPlugin\Order\CertBundle;
 use SslPlugin\Order\DownloadException;
@@ -109,6 +110,47 @@ return [
         throws(DownloadException::class, static fn () => $downloads($uapi($cert, $keyPem, ''))->file($record($cert), 'chain'), 'no intermediates');
         $down = new FakeUapi(['SSL::installed_host' => new UapiException('SSL::installed_host', ['down'])]);
         throws(DownloadException::class, static fn () => $downloads($down)->file($record($cert), 'certificate'), 'cPanel not answering');
+    },
+    'download: an issued certificate no website here uses comes from the certificate service' => static function () use ($uapi, $record, $cert, $caPem, $keyPem, $otherPem): void {
+        $files  = json_encode(['files' => [['name' => 'example.tld.ca-bundle', 'content' => $caPem], ['name' => 'example.tld.crt', 'content' => $cert]]]);
+        $client = static fn (): Client => new Client(new FakeTransport(new HttpResponse(200, $files)), new Environment(Environment::SANDBOX));
+        $d      = static fn (FakeUapi $u): Downloads => new Downloads(new SiteCertificates($u), new KeyService($u), $client());
+        // not installed yet (ready to install): files from the service, the order's own key from cPanel
+        $ready = $record($cert);
+        $ready->installed = null;
+        $none  = new FakeUapi(['SSL::show_key' => ['key' => $keyPem]]);
+        same($cert . "\n", $d($none)->file($ready, 'certificate')['body'], 'the certificate, not the issuer');
+        same($cert . "\n" . $caPem . "\n", $d($none)->file($ready, 'fullchain')['body']);
+        same($keyPem . "\n", $d($none)->file($ready, 'key')['body'], 'the order\'s key');
+        // not in use: the website serves another certificate now
+        $away = $uapi($caPem, $otherPem, '');
+        same($cert . "\n", $d($away)->file($record($cert), 'certificate')['body']);
+        // its key is not here (managed elsewhere): the public files only
+        $gone = new FakeUapi(['SSL::show_key' => new UapiException('SSL::show_key', ['no key'])]);
+        same($cert . "\n", $d($gone)->file($ready, 'certificate')['body']);
+        check(str_contains(throws(DownloadException::class, static fn () => $d($gone)->file($ready, 'key'))->getMessage(), 'private key'), 'no key: said so');
+        // not issued: nothing; the service refusing: said so
+        $pending = $record($cert);
+        $pending->installed = null;
+        $pending->stage = Snapshot::STAGE_PENDING;
+        check(str_contains(throws(DownloadException::class, static fn () => $d($none)->file($pending, 'certificate'))->getMessage(), 'not issued yet'), 'pending');
+        $refusing = new Downloads(new SiteCertificates($none), new KeyService($none), new Client(new FakeTransport(new HttpResponse(400, '{"message":"Order is not active"}')), new Environment(Environment::SANDBOX)));
+        check(str_contains(throws(DownloadException::class, static fn () => $refusing->file($ready, 'certificate'))->getMessage(), 'could not be fetched'), 'refused');
+    },
+    'download: cPanel\'s sentence for "no intermediates" is not taken for a certificate' => static function () use ($downloads, $uapi, $record, $cert, $keyPem): void {
+        $d = $downloads($uapi($cert, $keyPem, "Sorry, no certificate authority bundle was found; however, you probably don\u{2019}t need one for this certificate."));
+        same($cert . "\n", $d->file($record($cert), 'fullchain')['body'], 'the certificate alone');
+        check(str_contains(throws(DownloadException::class, static fn () => $d->file($record($cert), 'chain'))->getMessage(), 'no intermediate'), 'no intermediates: said so');
+    },
+    'download: intermediates cPanel does not keep come from the order when they belong to the same certificate' => static function () use ($uapi, $record, $cert, $caPem, $keyPem): void {
+        $files = static fn (string $leaf): Client => new Client(new FakeTransport(new HttpResponse(200, (string)json_encode(['files' => [['name' => 'a.crt', 'content' => $leaf], ['name' => 'a.ca-bundle', 'content' => $caPem]]]))), new Environment(Environment::SANDBOX));
+        $u     = $uapi($cert, $keyPem, '');
+        $d     = new Downloads(new SiteCertificates($u), new KeyService($u), $files($cert));
+        same($caPem . "\n", $d->file($record($cert), 'chain')['body']);
+        same($cert . "\n" . $caPem . "\n", $d->file($record($cert), 'fullchain')['body']);
+        // the order holds another certificate now (replaced since): its intermediates are not mixed in
+        $other = new Downloads(new SiteCertificates($u), new KeyService($u), $files($caPem));
+        throws(DownloadException::class, static fn () => $other->file($record($cert), 'chain'), 'not mixed');
     },
     'download: file names are safe whatever the certificate is called' => static function (): void {
         same('wildcard.example.tld', Downloads::baseName('*.Example.TLD'));

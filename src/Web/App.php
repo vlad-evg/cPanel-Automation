@@ -106,7 +106,7 @@ final class App
                 return null;
             }
 
-            return (new Downloads($this->panel->sites(), $this->panel->keys()))->file(
+            return (new Downloads($this->panel->sites(), $this->panel->keys(), $this->client))->file(
                 $record,
                 is_string($post['format'] ?? null) ? $post['format'] : '',
                 is_string($post['password'] ?? null) ? $post['password'] : '',
@@ -879,7 +879,7 @@ final class App
             'installing'  => Installer::running($record),
             'reissuable'  => Reissuer::possible($record) && $snapshot !== null && $record->foreign === null && $record->manage !== 'elsewhere',
             'lastOne'     => Renewal::lastCertificate($record),
-            'downloadable' => $this->offersDownloads && !$retired && $record->installed !== null && (string)($record->installed['fingerprint'] ?? '') !== '',
+            'downloadable' => $this->offersDownloads && !$retired && ($record->stage === Snapshot::STAGE_ISSUED || ($record->installed !== null && (string)($record->installed['fingerprint'] ?? '') !== '')),
             'foreign'     => $record->foreign !== null && $record->stage === Snapshot::STAGE_ISSUED,
             'away'        => !$retired && $record->stage === Snapshot::STAGE_ISSUED ? ($record->away ?? []) : [],
             'hints'       => $this->hints($record),

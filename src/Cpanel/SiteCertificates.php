@@ -42,7 +42,8 @@ final class SiteCertificates implements \SslPlugin\Panel\Sites
             'fingerprint' => CertBundle::fingerprintOf($certificate),
             'certificate' => $certificate,
             'key'         => trim((string)($info['key'] ?? '')),
-            'chain'       => trim((string)($info['cabundle'] ?? '')),
+            // with no bundle cPanel answers a sentence ("Sorry, no certificate authority bundle was found…"), not ''
+            'chain'       => implode("\n", CertBundle::certificates([['content' => (string)($info['cabundle'] ?? '')]])),
         ];
     }
 
