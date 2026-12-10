@@ -2,6 +2,10 @@
 
 Short public list. All versions so far are development versions; there is no release package yet.
 
+## 0.25.0 – 2026-12-10
+- WHM overview: "Download diagnostics", one text file for support with versions, scheduler state, settings,
+  certificates and recent problems with trace IDs.
+
 ## 0.24.2 – 2026-12-10
 - Meridian theme: the page uses Meridian's fonts and a lighter top bar with the way back to cPanel.
 

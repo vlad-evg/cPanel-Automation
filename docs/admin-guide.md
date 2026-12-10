@@ -62,6 +62,9 @@ Every account's certificates with status, end date and last check; what needs at
 
 - **Counters**: certificates, in progress, need attention, end within 30 days, orders to renew.
 - **Check all accounts now**: starts the background run at once.
+- **Download diagnostics**: one text file to send to support: plugin, cPanel, PHP and system versions, whether the
+  scheduler is in place and when it last ran, the settings (addresses and links only as "set" or "not set"), every
+  certificate with its state and problem, and the recent problems with their trace IDs. No tokens.
 - Warnings at the top when test mode is on, when the cron entry is missing, when no run has finished for over an
   hour, and when AutoSSL is allowed to replace certificates it did not issue (see below).
 

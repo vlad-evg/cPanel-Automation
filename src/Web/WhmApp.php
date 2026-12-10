@@ -8,6 +8,7 @@ use SslPlugin\Branding\Logo;
 use SslPlugin\Config;
 use SslPlugin\Version;
 use SslPlugin\View\View;
+use SslPlugin\Whm\Diagnostics;
 use SslPlugin\Whm\Overview;
 use SslPlugin\Whm\Settings;
 use SslPlugin\Worker\Index;
@@ -20,6 +21,7 @@ use SslPlugin\Worker\LogBook;
  *   ?page=settings   test mode, branding (name, logo, colour) and links (POST saves)
  *   ?page=logs       what the accounts' runs and pages did: Gateway calls, problems (&account=, &problems=1,
  *                    &download=1 gives the same entries as a text file for support)
+ *   ?page=diagnostics  one text file for support: versions, scheduler, settings, certificates, recent problems
  */
 final class WhmApp
 {
@@ -35,6 +37,8 @@ final class WhmApp
         private readonly string $cronFile = '/etc/cron.d/sslplugin',
         private readonly string $autosslFile = '/var/cpanel/autossl.json',
         private readonly string $logDir = LogBook::DIR,
+        private readonly string $cpanelVersionFile = '/usr/local/cpanel/version',
+        private readonly string $osFile = '/etc/os-release',
     ) {
     }
 
@@ -60,6 +64,9 @@ final class WhmApp
      */
     public function download(string $method, array $query): ?array
     {
+        if (strtoupper($method) === 'GET' && ($query['page'] ?? '') === 'diagnostics') {
+            return $this->diagnostics();
+        }
         if (strtoupper($method) !== 'GET' || ($query['page'] ?? '') !== 'logs' || ($query['download'] ?? '') !== '1') {
             return null;
         }
@@ -82,6 +89,22 @@ final class WhmApp
         $head = 'Module ' . Version::current() . ', ' . count($lines) . ' entries, newest first';
 
         return ['name' => $name, 'type' => 'text/plain; charset=utf-8', 'body' => implode(PHP_EOL, array_merge([$head], $lines)) . PHP_EOL];
+    }
+
+    /** @return array{name:string,type:string,body:string} */
+    private function diagnostics(): array
+    {
+        preg_match('/^PRETTY_NAME="?([^"\n]*)/m', (string)@file_get_contents($this->osFile), $os);
+        $server = [
+            'cpanel'           => trim((string)@file_get_contents($this->cpanelVersionFile)),
+            'php'              => PHP_VERSION,
+            'os'               => (string)($os[1] ?? ''),
+            'scheduled'        => is_file($this->cronFile),
+            'autossl_replaces' => self::autosslReplaces($this->autosslFile),
+        ];
+        $body = Diagnostics::text($server, Settings::current($this->settingsFile), Overview::load($this->indexFile), LogBook::read($this->logDir, '', true, Diagnostics::PROBLEMS));
+
+        return ['name' => 'ssl-diagnostics-' . gmdate('Ymd-His') . '.txt', 'type' => 'text/plain; charset=utf-8', 'body' => $body];
     }
 
     /** @param array<string,mixed> $query */
