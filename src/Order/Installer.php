@@ -343,8 +343,8 @@ final class Installer
     private function installOn(string $site, CertBundle $bundle, string $key): string
     {
         $previous = $this->sites->current($site);
-        if ($previous !== null && $previous['fingerprint'] === $bundle->fingerprint) {
-            return ''; // already there
+        if ($previous !== null && $previous['fingerprint'] === $bundle->fingerprint && ($bundle->chain === '' || trim((string)($previous['chain'] ?? '')) !== '')) {
+            return ''; // already there (a copy pasted by hand without its chain is installed again, with the chain)
         }
         try {
             $this->sites->install($site, $bundle->certificate, $key, $bundle->chain);

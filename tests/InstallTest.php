@@ -54,7 +54,7 @@ $files   = [['name' => 'ca-bundle.crt', 'content' => $root . "\n" . $ca . "\n"],
 
 /** cPanel with one website and a certificate store that behaves: install_ssl changes what the site serves */
 $cpanel = static function (array $more = []) use ($pem, $ourKey, $old, $oldKey): FakeUapi {
-    $state = new ArrayObject(['served' => $old, 'key' => $oldKey, 'installs' => 0]);
+    $state = new ArrayObject(['served' => $old, 'key' => $oldKey, 'chain' => null, 'installs' => 0]);
     $fake  = new FakeUapi($more + [
         'DomainInfo::domains_data' => [
             ['domain' => 'example.tld', 'type' => 'main_domain', 'documentroot' => '/home/a/public_html'],
@@ -62,11 +62,12 @@ $cpanel = static function (array $more = []) use ($pem, $ourKey, $old, $oldKey):
         ],
         'SSL::show_key'        => ['key' => $pem($ourKey)],
         'SSL::installed_host'  => static fn (array $a): array => ['certificate' => ['id' => 'cert-of-' . $a['domain']]],
-        'SSL::fetch_cert_info' => static fn (array $a): array => ['certificate' => $state['served'], 'key' => $state['key'], 'cabundle' => null],
+        'SSL::fetch_cert_info' => static fn (array $a): array => ['certificate' => $state['served'], 'key' => $state['key'], 'cabundle' => $state['chain']],
         'SSL::install_ssl'     => static function (array $a) use ($state): array {
             $state['installs']++;
             $state['served'] = $a['cert'];
             $state['key']    = $a['key'];
+            $state['chain']  = $a['cabundle'] ?? null;
 
             return ['domain' => $a['domain']];
         },
@@ -128,6 +129,16 @@ return [
         [$again, , $id2] = $make($home(), $uapi, $answer($files));
         $again->install($id2);
         same($count, $uapi->state['installs'], 'no second install');
+    },
+    'install: the same certificate without its chain (pasted by hand) is installed again with the chain' => static function () use ($home, $cpanel, $make, $answer, $files, $leaf, $pem, $ourKey): void {
+        $uapi = $cpanel();
+        $uapi->state['served'] = $leaf;
+        $uapi->state['key']    = $pem($ourKey);
+        [$installer, $store, $id] = $make($home(), $uapi, $answer($files));
+        $installer->install($id);
+        same(1, $uapi->state['installs'], 'installed once more');
+        check(str_contains((string)$uapi->state['chain'], 'BEGIN CERTIFICATE'), 'now with the chain');
+        check(in_array('example.tld', $store->read()->get($id)->installed['sites'], true), 'recorded as installed');
     },
     'install: when cPanel refuses, the old certificate stays and the reason is kept' => static function () use ($home, $cpanel, $make, $answer, $files, $old): void {
         $uapi = $cpanel(['SSL::install_ssl' => new UapiException('SSL::install_ssl', ['The certificate does not match the domain'])]);
