@@ -152,6 +152,60 @@ return [
         [$blind, , $id2] = $make($dir, $uapi($dir), $done, static fn (string $url): ?string => null);
         same('', $blind->prove($id2, $order([$file]), true)['names'][0]['note'], 'cannot tell = no warning');
     },
+    'prover: a zone other name servers answer for gets the record too, and the customer still sees it' => static function () use ($home, $uapi, $order, $dns, $token): void {
+        $dir   = $home();
+        $zones = new class implements \SslPlugin\Panel\ProofZones {
+            /** @var array<int,string[]> */
+            public array $placed = [];
+            /** @var array<int,string[]> */
+            public array $removed = [];
+            public bool $refuse = false;
+
+            public function authority(string $name): array
+            {
+                return ['zone' => 'example.tld', 'local' => false, 'mirror' => true];
+            }
+
+            public function place(string $zone, string $host, string $type, string $value): void
+            {
+                if ($this->refuse) {
+                    throw new ProofException('refused');
+                }
+                $this->placed[] = [$zone, $host, $type, $value];
+            }
+
+            public function remove(string $zone, string $host, string $type, string $value): void
+            {
+                $this->removed[] = [$zone, $host, $type, $value];
+            }
+        };
+        $store  = new AccountStore($dir, 'server-a');
+        $record = Record::create();
+        $record->token = $token;
+        $record->stage = Snapshot::STAGE_PENDING;
+        $record->names = ['example.tld'];
+        $store->update(static fn (StoreData $d) => $d->put($record));
+        $transport = new FakeTransport(new HttpResponse(204, ''));
+        $prover    = new Prover(new Client($transport, new Environment(Environment::SANDBOX)), $store, new AccountDomains($uapi($dir)), new ProofFile($dir), $zones, null);
+
+        $result = $prover->prove($record->id, $order([$dns]));
+        $row    = $result['names'][0];
+        same('manual', $row['state'], 'still the customer\'s to check');
+        same([['example.tld', '_abc.example.tld', 'CNAME', 'xyz.ca-validation.tld']], $zones->placed);
+        check(str_contains($row['note'], 'added to the DNS zone on this server'), 'says what was done');
+        same(['host' => '_abc.example.tld', 'type' => 'CNAME', 'value' => 'xyz.ca-validation.tld'], $row['dns']);
+        same('dns', $store->read()->get($record->id)->proofs['example.tld']['kind'], 'remembered, so it is removed after the issue');
+        check($result['asked'], 'the authority is asked to look');
+
+        $prover->cleanup($record->id);
+        same(1, count($zones->removed), 'taken away with the other proofs');
+
+        $zones->refuse = true;
+        $zones->placed = [];
+        $again = $prover->prove($record->id, $order([$dns]))['names'][0];
+        same('manual', $again['state']);
+        check(str_contains($again['note'], 'not kept on this server'), 'a zone that refuses falls back to the plain instructions');
+    },
     'prover: what cannot be placed comes back as instructions' => static function () use ($home, $uapi, $make, $order, $file, $dns, $done): void {
         $dir = $home();
         [$prover, $store, $id] = $make($dir, $uapi($dir, ['DNS::has_local_authority' => [['zone' => 'example.tld', 'local_authority' => 0]]]), $done);

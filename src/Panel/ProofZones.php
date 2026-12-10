@@ -9,7 +9,15 @@ namespace SslPlugin\Panel;
  */
 interface ProofZones
 {
-    /** @return array{zone:string,local:bool} the zone a name belongs to and whether this server answers for it */
+    /**
+     * The zone a name belongs to and whether this server answers for it.
+     *
+     * A panel may add 'mirror' => true for a zone it keeps although other name servers answer for the domain
+     * (a hidden primary, zones synced to a DNS service). The record is then placed there as well and still
+     * shown to the customer, because the plugin cannot know whether those name servers take it from here.
+     *
+     * @return array{zone:string,local:bool,mirror?:bool}
+     */
     public function authority(string $name): array;
 
     /** @throws ProofException */

@@ -280,6 +280,17 @@ final class Prover
         if ($authority['zone'] === '' || !$authority['local']) {
             $row['state'] = self::STATE_MANUAL;
             $row['note']  = 'The DNS of this domain is not kept on this server, so the record has to be added where the DNS is managed.';
+            if ($authority['zone'] !== '' && ($authority['mirror'] ?? false) === true) {
+                // other name servers answer, but the panel keeps a zone they may take their records from
+                try {
+                    $this->dns->place($authority['zone'], $host, $type, $domain->value);
+                } catch (ProofException $e) {
+                    return null;
+                }
+                $row['note'] = 'The record was added to the DNS zone on this server. Other name servers answer for this domain: if they do not take their records from this server, add the record where the DNS is managed too.';
+
+                return ['kind' => 'dns', 'zone' => $authority['zone'], 'host' => $host, 'type' => $type, 'value' => $domain->value];
+            }
 
             return null;
         }
