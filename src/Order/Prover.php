@@ -36,6 +36,11 @@ final class Prover
     public const WILDCARD_DNS_TO_EMAIL_AFTER = 65 * 60;
     /** a refused change to e-mail is not tried again sooner than this */
     public const EMAIL_RETRY = 3600;
+    /**
+     * A name that waits this long for a file or record the authority never handed out (seen at one certificate authority for a
+     * name added by a replacement) is asked for the same way once more by the background job, which brings it.
+     */
+    public const DETAILS_AFTER = 600;
     /** the mailbox the approval e-mail goes to when the plugin changes the way by itself */
     public const FALLBACK_BOX = 'admin';
     private const CHANGED_NOTE = 'The DNS record was not confirmed in time, so we changed the way to an approval e-mail.';
@@ -117,6 +122,17 @@ final class Prover
                 unset($waits[$domain->name]);
             } elseif (($waits[$domain->name]['method'] ?? '') !== $way) {
                 $waits[$domain->name] = ['method' => $way, 'since' => $now];
+            }
+            if ($fallback && $way !== '' && $row['state'] === self::STATE_WAITING && !$domain->isValidated()
+                && ($way === 'http' ? $domain->fileName === '' || $domain->value === '' : $domain->value === '')
+                && !isset($waits[$domain->name]['asked'])
+                && $now - (int)($waits[$domain->name]['since'] ?? $now) >= self::DETAILS_AFTER) {
+                $waits[$domain->name]['asked'] = $now; // once per name and way, refused or not
+                try {
+                    $this->client->changeValidation(Token::parse($record->token), $domain->name, $domain->method);
+                } catch (GatewayException $e) {
+                    // the customer can still choose another way on the page
+                }
             }
             $rows[] = $row;
         }

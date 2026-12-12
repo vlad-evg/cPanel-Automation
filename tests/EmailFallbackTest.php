@@ -127,6 +127,42 @@ return [
         $prover->prove($id, $order([$dns('example.tld')]), false, true);
         same(1, count($changes($transport)), 'not again within the hour');
     },
+    'fallback: a way with nothing to place is asked for again once, after ten minutes' => static function () use ($home, $uapi, $make, $order, $changes): void {
+        $dir       = $home();
+        $transport = new FakeTransport(new HttpResponse(200, '{}'));
+        $bare      = ['name' => 'example.tld', 'method' => 'http', 'approved' => false, 'validation' => ['file_name' => null, 'value' => null]];
+        [$prover, $store, $id] = $make($dir, $uapi($dir), $transport);
+
+        same('waiting', $prover->prove($id, $order([$bare]), false, true)['names'][0]['state']);
+        same([], $changes($transport), 'not within the first ten minutes');
+
+        $store->update(static function (StoreData $d) use ($id): void {
+            $r = $d->get($id);
+            $r->waits = ['example.tld' => ['method' => 'http', 'since' => time() - Prover::DETAILS_AFTER - 5]];
+            $d->put($r);
+        });
+        same([], $changes($transport));
+        $prover->prove($id, $order([$bare]));
+        same([], $changes($transport), 'the page never asks by itself');
+        $prover->prove($id, $order([$bare]), false, true);
+        $sent = $changes($transport);
+        same(1, count($sent));
+        same(['domain' => ['name' => 'example.tld', 'validation_method' => 'http']], json_decode((string)$sent[0]['body'], true));
+        $prover->prove($id, $order([$bare]), false, true);
+        same(1, count($changes($transport)), 'only once');
+        check(isset($store->read()->get($id)->waits['example.tld']['asked']), 'remembered');
+    },
+    'fallback: a DNS way without a value is asked for again once too' => static function () use ($home, $uapi, $make, $order, $changes): void {
+        $dir       = $home();
+        $transport = new FakeTransport(new HttpResponse(422, '{"message":"no"}'));
+        $bare      = ['name' => 'example.tld', 'method' => 'dns', 'approved' => false, 'validation' => []];
+        [$prover, , $id] = $make($dir, $uapi($dir), $transport, static function (Record $r): void {
+            $r->waits = ['example.tld' => ['method' => 'dns', 'since' => time() - Prover::DETAILS_AFTER - 5]];
+        });
+        same('waiting', $prover->prove($id, $order([$bare]), false, true)['names'][0]['state'], 'a refusal changes nothing');
+        $prover->prove($id, $order([$bare]), false, true);
+        same(1, count($changes($transport)), 'a refused ask is not repeated');
+    },
     'fallback: a file proof is never changed; a proven name and an issued order forget the waiting' => static function () use ($home, $uapi, $make, $order, $file, $changes): void {
         $dir       = $home();
         $transport = new FakeTransport(new HttpResponse(204, ''));

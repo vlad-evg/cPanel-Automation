@@ -2,6 +2,11 @@
 
 Short public list. All versions so far are development versions; there is no release package yet.
 
+## 0.29.1 – 2026-12-12
+- A name that was given a way to be proven but nothing to place (no file, no DNS value) for ten minutes is asked
+  for the same way once more by the background job. Seen on names added by "Replace now": the certificate no
+  longer waits for the customer to pick the way again by hand.
+
 ## 0.29.0 – 2026-12-10
 - Certificate page: the period the order was bought for ("Order period: 1 year"), from the certificate service.
 
